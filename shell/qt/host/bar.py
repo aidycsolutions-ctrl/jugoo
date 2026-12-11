@@ -124,7 +124,7 @@ class QtBarHost:
             self.geometry = None
             self.clear_anchors()
             self.menu.close()
-            self.shell.show_all()  # Restore the working GTK bar after a Qt crash.
+            # Keep the legacy GTK host hidden during Qt reconnects.
         if not self.center._server.client_count:
             self.center.start_if_needed()
         self.publish()

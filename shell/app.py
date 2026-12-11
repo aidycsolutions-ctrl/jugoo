@@ -545,8 +545,9 @@ class ShellApplication(Gtk.Window):
         )
         self.connect("realize", self._on_startup_realize)
         self.connect("draw", self._on_startup_draw)
-        self.show_all()
-        _startup_log("P0 window shown")
+        # Qt owns the desktop bar; keep the GTK layer hidden to avoid a stale duplicate.
+        self.hide()
+        _startup_log("P0 window hidden; Qt bar owns the desktop")
         GLib.idle_add(self._start_next_phase_item)
         GLib.timeout_add(700, self._startup_briefing.schedule)
         GLib.timeout_add(120, self.pickers_controller.warm)
