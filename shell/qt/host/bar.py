@@ -24,7 +24,7 @@ from ...widgets.multimedia.media_format import (
     compact_bar_primary, compact_bar_secondary, window_bar_primary, window_bar_secondary,
 )
 from ...servicios.multimedia.media import is_strawberry_player
-from ...servicios.red.network import ethernet_icon_name, ethernet_visual_state, build_ethernet_tooltip
+from ...servicios.red.network import build_network_bar_tooltip, network_bar_icon_name, network_bar_visual_state
 from ...servicios.bluetooth.bluetooth import bluetooth_icon_name, bluetooth_visual_state, build_bluetooth_tooltip
 from ..bridge.protocol import Message
 
@@ -248,8 +248,10 @@ class QtBarHost:
                 "cat": {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat._typing,
                         "source": (assets_dir() / "cat/keyboard" / cat_file).as_uri()},
                 "tray": tray, "tray_stacked": bool(config.TRAY_STACKED), "stats": stat,
-                "network": {"icon": ethernet_icon_name(network) or "", "tooltip": build_ethernet_tooltip(network),
-                            "state": ethernet_visual_state(network) or ""},
+                # AidyCOS: Wi-Fi or wired (upstream showed only Ethernet, so
+                # laptops on Wi-Fi had no network icon).
+                "network": {"icon": network_bar_icon_name(network), "tooltip": build_network_bar_tooltip(network),
+                            "state": network_bar_visual_state(network)},
                 "bluetooth": {"icon": bluetooth_icon_name(bluetooth), "tooltip": build_bluetooth_tooltip(bluetooth),
                               "state": bluetooth_visual_state(bluetooth) or ""},
                 "sound": {"muted": bool(system_volume and system_volume.is_muted), "icon": icon_name or "audio-volume-high-symbolic", "unread": shell.notification_service.unread_count,

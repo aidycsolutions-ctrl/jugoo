@@ -218,3 +218,23 @@ def test_session_action_has_a_public_power_presenter_entrypoint():
     presenter=Mock(spec=PowerWidget)
     ShellApplication.toggle_session(NS(power_widget=presenter))
     presenter.toggle_menu.assert_called_once()
+
+
+def test_network_icon_shows_wifi_on_a_machine_without_ethernet(bar):
+    """AidyCOS: laptops on Wi-Fi had no network icon (upstream drew Ethernet only)."""
+    from shell.servicios.red.network import compose_network_snapshot
+    from shell.models import NetworkConnectivitySnapshot, NetworkInterfaceSnapshot
+
+    wifi = NetworkInterfaceSnapshot(
+        interface="wlo1", device_type="wifi", state="connected", connection_name="Casa",
+        ip_address="192.168.1.20", link_up=True, speed_mbps=None, mac_address="aa:bb:cc:dd:ee:ff",
+    )
+    bar.shell.network_service.snapshot = compose_network_snapshot(
+        (wifi,), connectivity=NetworkConnectivitySnapshot.from_nm_label("full"), wireless_enabled=True,
+    )
+    network = bar.snapshot()["network"]
+    assert network["icon"] == "network-wireless-symbolic"
+    assert network["state"] == "connected"
+    assert "Casa" in network["tooltip"]
+    bar.shell.network_service.snapshot = NetworkSnapshot.empty()
+    assert bar.snapshot()["network"]["icon"] == "network-offline-symbolic"
