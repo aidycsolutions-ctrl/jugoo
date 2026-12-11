@@ -24,7 +24,6 @@ Window {
     LayerShell.Window.exclusionZone: Math.max(0, height - (state.retract || 0))
     LayerShell.Window.margins: CenterApi.barMargins(topOffset)
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
-    LayerShell.Window.activateOnShow: false
     property var state: ({enabled: false, media: {}, cat: {}, workspaces: [], tray: [], network: {}, bluetooth: {}, battery: {}, sound: {}, clock: {}, tasks: {}, stats: {}})
     property var spectrum: ({visible: false, bars: []})
     readonly property int topOffset: (state.top_margin || 0) - (state.retract || 0)
