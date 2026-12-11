@@ -1,7 +1,10 @@
-"""Animated keyboard cat that reacts to global typing activity.
+"""Animated keyboard cat that types and calmly wags on the bar.
 
 Not a ShellModule: sits free on the bar (no capsule), normally to the right of
 pinned apps, bottom-aligned with the bar edge.
+
+Typing swaps paw frames on every physical key-down. While idle the cat mostly
+rests on the standy pose and only does short, infrequent wag bursts.
 """
 
 from __future__ import annotations
@@ -25,7 +28,11 @@ from ...servicios.teclado.actividad import (
     KEYBOARD_ACTIVITY,
     KEYBOARD_LISTENER_STATUS,
 )
-from ...controllers.voice_listen import VOICE_LISTEN_STATUS
+
+try:
+    from ...controllers.voice_listen import VOICE_LISTEN_STATUS
+except ImportError:  # Older Jugoo checkouts without voice listen.
+    VOICE_LISTEN_STATUS = "voice_listen_status"
 
 _STANDY = "keyboard_standy.svg"
 _FRAME1 = "keyboard_frame1.svg"
@@ -37,6 +44,13 @@ _MAX_PIXEL_SIZE = 96
 _IDLE_DELAY_MS = 180
 # The typing assets include the lowered paw and marks below the bar floor.
 _TYPING_FLOOR = 207 / 299
+
+# Calm idle motion: short wag bursts, long still rests (low CPU).
+_DANCE_FRAME_MS = 720
+_DANCE_BURST_FRAMES = 3
+_DANCE_REST_MS = 9_000
+# Wait after the last key-up before the first calm burst.
+_DANCE_RESUME_MS = 2_500
 
 
 def keyboard_cat_assets_dir() -> Path:
@@ -55,8 +69,15 @@ def pixel_size_for_bar_height(
     return max(1, min(size, max_size, height))
 
 
+def next_burst_frame(step: int, frame_count: int) -> tuple[int, int]:
+    """Advance one calm wag inside a burst: (next_step, frame_index)."""
+    count = max(1, int(frame_count))
+    nxt = int(step) + 1
+    return nxt, nxt % count
+
+
 class KeyboardCatWidget(Gtk.Box):
-    """Idle/typing SVG animation; transparent, bottom-aligned, no module chrome."""
+    """Idle dance + typing SVG animation; transparent, bottom-aligned."""
 
     def __init__(self, event_bus: EventBus, bar_host: Gtk.Widget) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -79,6 +100,10 @@ class KeyboardCatWidget(Gtk.Box):
         self._bar_allocate_id = 0
         self._standy: GdkPixbuf.Pixbuf | None = None
         self._frames: tuple[GdkPixbuf.Pixbuf, ...] = ()
+        self._dance_id = 0
+        self._dance_resume_id = 0
+        self._dance_step = 0
+        self._burst_left = 0
 
         self._image = Gtk.DrawingArea()
         self._image.get_style_context().add_class("keyboard-cat-image")
@@ -101,6 +126,8 @@ class KeyboardCatWidget(Gtk.Box):
         self._event_bus.subscribe(VOICE_LISTEN_STATUS, self._on_voice_status)
         self.connect("destroy", self._on_destroy)
         self._fit_source_id = GLib.idle_add(self._fit_to_bar)
+        # AidyCOS: first calm burst after a rest, not immediately on startup.
+        self._schedule_rest(_DANCE_REST_MS)
 
     def _on_destroy(self, *_args) -> None:
         self._cancel_idle()
@@ -110,6 +137,8 @@ class KeyboardCatWidget(Gtk.Box):
         self._event_bus.unsubscribe(KEYBOARD_ACTIVITY, self._on_keyboard_activity)
         self._event_bus.unsubscribe(KEYBOARD_LISTENER_STATUS, self._on_listener_status)
         self._event_bus.unsubscribe(VOICE_LISTEN_STATUS, self._on_voice_status)
+        self._stop_burst()
+        self._cancel_idle_timer()
         if self._bar_allocate_id:
             self._bar_host.disconnect(self._bar_allocate_id)
             self._bar_allocate_id = 0
@@ -158,7 +187,7 @@ class KeyboardCatWidget(Gtk.Box):
             return
         self._pixel_size = size
         self._reload_pixbufs(size)
-        if self._typing:
+        if self._typing or self._burst_left > 0:
             self._show_frame(self._frame_index)
         else:
             self._show_standy()
@@ -217,6 +246,8 @@ class KeyboardCatWidget(Gtk.Box):
         if code < 0 or code in self._pressed_codes:
             return
         self._pressed_codes.add(code)
+        self._cancel_idle_timer()
+        self._stop_burst()
         self._schedule_idle()
         if not self._frames:
             return
@@ -246,7 +277,50 @@ class KeyboardCatWidget(Gtk.Box):
         # Releases can be lost when an evdev node is reopened or unplugged.
         self._pressed_codes.clear()
         self._show_standy()
+        self._schedule_rest(_DANCE_RESUME_MS)
         return False
+
+    def _schedule_rest(self, delay_ms: int) -> None:
+        self._cancel_idle_timer()
+        self._dance_resume_id = GLib.timeout_add(max(1, int(delay_ms)), self._begin_burst)
+
+    def _cancel_idle_timer(self) -> None:
+        if self._dance_resume_id:
+            GLib.source_remove(self._dance_resume_id)
+            self._dance_resume_id = 0
+
+    def _begin_burst(self) -> bool:
+        self._dance_resume_id = 0
+        if self._pressed_codes or not self._frames:
+            return False
+        self._stop_burst()
+        self._burst_left = _DANCE_BURST_FRAMES
+        self._dance_step = 0
+        self._dance_id = GLib.timeout_add(_DANCE_FRAME_MS, self._on_burst_tick)
+        return False
+
+    def _stop_burst(self) -> None:
+        self._burst_left = 0
+        if self._dance_id:
+            GLib.source_remove(self._dance_id)
+            self._dance_id = 0
+
+    def _on_burst_tick(self) -> bool:
+        if self._pressed_codes or not self._frames:
+            self._dance_id = 0
+            return False
+        if self._burst_left <= 0:
+            self._dance_id = 0
+            self._show_standy()
+            self._schedule_rest(_DANCE_REST_MS)
+            return False
+        self._burst_left -= 1
+        self._dance_step, self._frame_index = next_burst_frame(
+            self._dance_step,
+            len(self._frames),
+        )
+        self._show_frame(self._frame_index)
+        return True
 
     def _show_standy(self) -> None:
         self._typing = False

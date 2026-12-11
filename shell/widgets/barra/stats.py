@@ -72,6 +72,58 @@ def _format_bytes(value: int | None) -> str:
     return f"{value / BYTES_PER_GIB:.1f} GB"
 
 
+def _cpu_tooltip_line(stats: SystemStats) -> str:
+    usage = stats.cpu.usage_percent
+    temperature = stats.cpu.temperature_c
+    usage_text = f"{usage:.0f}%" if usage is not None else f"{UNKNOWN_VALUE}%"
+    temperature_text = (
+        f"{temperature:.0f} °C" if temperature is not None else UNKNOWN_TEMPERATURE
+    )
+    return f"CPU: {usage_text} · {temperature_text}"
+
+
+def _memory_tooltip_line(stats: SystemStats) -> str:
+    """RAM in use against total physical memory, not the apps-only slice."""
+    used = stats.memory.used_bytes
+    total = stats.memory.total_bytes
+    if used is None or total in (None, 0):
+        return f"RAM: {UNKNOWN_VALUE}%"
+    return f"RAM: {used / total * 100:.0f}% · {_format_bytes(used)} / {_format_bytes(total)}"
+
+
+def _gpu_tooltip_lines(stats: SystemStats) -> list[str]:
+    gpu = stats.gpu
+    name = gpu.name or "GPU"
+    if not gpu.available:
+        return [f"{name}: sin datos"]
+
+    details = [
+        name,
+        f"Temperatura: {gpu.temperature_c:.0f} °C",
+    ]
+    if gpu.hotspot_temperature_c is not None:
+        details.append(f"Hot spot: {gpu.hotspot_temperature_c:.0f} °C")
+    if gpu.vram_used_bytes is not None:
+        used_gb = gpu.vram_used_bytes / BYTES_PER_GIB
+        if gpu.vram_total_bytes is not None:
+            total_gb = gpu.vram_total_bytes / BYTES_PER_GIB
+            details.append(f"VRAM: {used_gb:.1f} / {total_gb:.1f} GB")
+        else:
+            details.append(f"VRAM: {used_gb:.1f} GB")
+    return details
+
+
+def system_stats_tooltip(stats: SystemStats) -> str:
+    """CPU, RAM, and GPU readings shown when the pointer rests on the fan."""
+    return "\n".join(
+        [
+            _cpu_tooltip_line(stats),
+            _memory_tooltip_line(stats),
+            *_gpu_tooltip_lines(stats),
+        ]
+    )
+
+
 class MemoryPopup(Gtk.Window):
     """Read-only memory breakdown anchored to the compact RAM indicator."""
 
@@ -428,31 +480,9 @@ class StatsWidget(ShellModule):
 
     @staticmethod
     def _gpu_tooltip(stats: SystemStats) -> str:
-        gpu = stats.gpu
-        name = gpu.name or "GPU"
-
-        if not gpu.available:
-            return f"{name}: sin datos"
-
-        details = [
-            f"{name}",
-            f"Temperatura: {gpu.temperature_c:.0f} °C",
-        ]
-
-        if gpu.hotspot_temperature_c is not None:
-            details.append(
-                f"Hot spot: {gpu.hotspot_temperature_c:.0f} °C"
-            )
-
-        if gpu.vram_used_bytes is not None:
-            used_gb = gpu.vram_used_bytes / BYTES_PER_GIB
-            if gpu.vram_total_bytes is not None:
-                total_gb = gpu.vram_total_bytes / BYTES_PER_GIB
-                details.append(f"VRAM: {used_gb:.1f} / {total_gb:.1f} GB")
-            else:
-                details.append(f"VRAM: {used_gb:.1f} GB")
-
-        return "\n".join(details)
+        # AidyCOS: the fan tooltip shows CPU, RAM and GPU together (the Qt bar
+        # also reads this for its fan tooltip).
+        return system_stats_tooltip(stats)
 
     @staticmethod
     def _temperature_bar_width(temperature_c: float | None) -> int:
