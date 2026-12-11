@@ -23,18 +23,18 @@ _BLOCK_RE = re.compile(
 
 # Classic Hyprland bind lines mirroring packaging/hyprland/jugoo_binds.lua
 # (subset that does not fight common stock chords like SUPER+Return / SUPER+A).
+# Bare F1/F2/F3 collide with AidyC / AidyC-web (F1 is used for facturar/finalizar).
 _SHELL_BIND_LINES: tuple[str, ...] = (
     "bind = SUPER, R, exec, jugoo action app-wheel",
     "bind = SUPER, period, exec, jugoo action emoji",
     "bind = SUPER, V, exec, jugoo action clipboard",
-    "bind = SUPER, Z, exec, jugoo action settings",
+    "bind = SUPER, Z, exec, jugoo action radial-launcher",
+    "bind = SUPER SHIFT, Z, exec, jugoo action settings",
+    "bind = SUPER SHIFT, J, exec, jugoo action restart",
     "bind = SUPER, X, exec, jugoo action control-center",
     "bind = SUPER ALT, C, exec, jugoo action session",
     "bindl = SUPER, F10, exec, jugoo action playStopMusic",
     "bindl = SUPER SHIFT, F10, exec, jugoo action media",
-    "bindel = , F1, exec, jugoo action musicVolumeDown",
-    "bindel = , F2, exec, jugoo action musicVolumeUp",
-    "bindl = , F3, exec, jugoo action musicMuteToggle",
 )
 
 

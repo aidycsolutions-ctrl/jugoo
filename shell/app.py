@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -717,6 +718,15 @@ class ShellApplication(Gtk.Window):
         self.steam_controller.close_panel()
         self.control_center_controller.close_popup()
         self.qt_center.toggle(view="search")
+
+    def restart_shell(self) -> None:
+        """Restart this process through its original entry point."""
+        GLib.timeout_add(300, self._exec_shell_again)
+
+    @staticmethod
+    def _exec_shell_again() -> bool:
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+        return False
 
     def toggle_qt_center(self) -> None:
         """Alias for the Qt central menu (kept for existing keybinds/actions)."""

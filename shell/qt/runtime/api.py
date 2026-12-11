@@ -25,6 +25,7 @@ class CenterApi(QObject):
     queryChanged = pyqtSignal()
     appsJsonChanged = pyqtSignal()
     settingsJsonChanged = pyqtSignal()
+    shortcutsJsonChanged = pyqtSignal()
     themeJsonChanged = pyqtSignal()
     includeHiddenChanged = pyqtSignal()
     includeIgnoredChanged = pyqtSignal()
@@ -71,6 +72,7 @@ class CenterApi(QObject):
         self._query = ""
         self._apps_json = "[]"
         self._settings_json = "{}"
+        self._shortcuts_json = "{\"shortcuts\":[]}"
         self._theme_json = "{}"
         self._profile_json = "{}"
         self._clipboard_rows: list[dict[str, Any]] = []
@@ -152,6 +154,10 @@ class CenterApi(QObject):
     @pyqtProperty(str, notify=settingsJsonChanged)
     def settingsJson(self) -> str:
         return self._settings_json
+
+    @pyqtProperty(str, notify=shortcutsJsonChanged)
+    def shortcutsJson(self) -> str:
+        return self._shortcuts_json
 
     @pyqtProperty(str, notify=themeJsonChanged)
     def themeJson(self) -> str:
@@ -624,6 +630,27 @@ class CenterApi(QObject):
         if isinstance(value, (list, dict)):
             value = json.dumps(value, ensure_ascii=False)
         self._safe_request("settings.set", {"key": key, "value": value})
+
+    @pyqtSlot()
+    def refreshShortcuts(self) -> None:
+        data = self._safe_request("shortcuts.snapshot", {})
+        if data is not None:
+            self._shortcuts_json = json.dumps(data, ensure_ascii=False)
+            self.shortcutsJsonChanged.emit()
+
+    @pyqtSlot(str, str, str, str, str, result=str)
+    def saveUserShortcut(self, ident: str, app_id: str, app_name: str, mods: str, key: str) -> str:
+        op = "shortcuts.update" if ident else "shortcuts.add"
+        data = self._safe_request(op, {"id": ident, "app_id": app_id, "app_name": app_name,
+                                       "mods": mods, "key": key})
+        self.refreshShortcuts()
+        return str((data or {}).get("error") or ("ok" if data and data.get("ok") else "No se pudo guardar el atajo."))
+
+    @pyqtSlot(str, result=str)
+    def deleteUserShortcut(self, ident: str) -> str:
+        data = self._safe_request("shortcuts.remove", {"id": ident})
+        self.refreshShortcuts()
+        return str((data or {}).get("error") or ("ok" if data and data.get("ok") else "No se pudo borrar el atajo."))
 
     @pyqtSlot(str, str, result=str)
     def wallpaperPreviewUrl(self, mode: str, path: str) -> str:

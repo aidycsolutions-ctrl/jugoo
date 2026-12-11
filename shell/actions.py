@@ -71,6 +71,11 @@ ACTIONS: tuple[ShellAction, ...] = (
         "Toggle the radial launcher at the pointer position",
     ),
     ShellAction(
+        "restart",
+        "Restart the Jugoo shell process",
+        recommend_global_bind=False,
+    ),
+    ShellAction(
         "clipboard",
         "Toggle clipboard history picker",
         legacy_flags=("--toggle-clipboard",),
@@ -354,6 +359,7 @@ def dispatch_action(
         "app-wheel": lambda: shell.toggle_app_wheel(),
         "radial-launcher": lambda: shell.toggle_radial_launcher(),
         "radial-launcher-cursor": lambda: shell.toggle_radial_launcher_at_cursor(),
+        "restart": lambda: shell.restart_shell(),
         "clipboard": lambda: shell.toggle_clipboard_picker(),
         "emoji": lambda: shell.toggle_emoji_picker(),
         "quick-note": lambda: shell.new_quick_note(),

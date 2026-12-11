@@ -287,6 +287,10 @@ Item {
                         anchors.rightMargin: 36
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onEntered: {
+                            root.selectedIndex = rowRoot.index
+                            list.currentIndex = rowRoot.index
+                        }
                         onDoubleClicked: CenterApi.launchApp(modelData.id)
                         onClicked: function (mouse) {
                             root.selectedIndex = rowRoot.index

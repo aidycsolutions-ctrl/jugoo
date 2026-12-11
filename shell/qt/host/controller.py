@@ -603,6 +603,39 @@ class QtCenterHost:
             from ...servicios.escritorio.wallpaper import apply_desktop_wallpaper
 
             return apply_desktop_wallpaper(str(payload.get("path") or ""))
+        if op == "shortcuts.snapshot":
+            from ...servicios.atajos.manager import list_user_app_shortcuts
+            from ...servicios.atajos.registry import ShortcutRegistry
+            snapshot = ShortcutRegistry().load()
+            binds = [{"id": item.id, "keys": item.keys, "description": item.description,
+                      "category": item.category, "source": str(item.source), "action": item.action,
+                      "note": item.note} for item in snapshot.entries]
+            return {"shortcuts": [item.to_dict() | {"keys_display": item.keys_display}
+                                  for item in list_user_app_shortcuts()],
+                    "active_binds": binds, "source_note": snapshot.source_note}
+
+        if op in {"shortcuts.add", "shortcuts.update", "shortcuts.remove"}:
+            from ...servicios.atajos.manager import (
+                UserAppShortcutError, add_user_app_shortcut,
+                remove_user_app_shortcut, update_user_app_shortcut,
+            )
+            try:
+                if op == "shortcuts.remove":
+                    changed = remove_user_app_shortcut(str(payload.get("id") or ""))
+                    if not changed:
+                        raise UserAppShortcutError("Atajo no encontrado.")
+                else:
+                    mods = tuple(str(payload.get("mods") or "").split())
+                    args = {"app_id": str(payload.get("app_id") or ""),
+                            "app_name": str(payload.get("app_name") or ""),
+                            "mods": mods, "key": str(payload.get("key") or "")}
+                    if op == "shortcuts.add":
+                        add_user_app_shortcut(**args)
+                    else:
+                        update_user_app_shortcut(str(payload.get("id") or ""), **args)
+                return {"ok": True}
+            except (UserAppShortcutError, OSError, ValueError) as error:
+                return {"ok": False, "error": str(error)}
 
         if op == "wallpaper.preview":
             return self._wallpaper_preview(

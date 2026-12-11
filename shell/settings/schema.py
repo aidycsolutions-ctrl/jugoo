@@ -600,18 +600,6 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             tier="A",
             section="Extras",
         ),
-        SettingDef(
-            key="barra.battery_enabled",
-            category=CategoryId.BARRA,
-            label="Batería en la barra",
-            description="Icono y porcentaje de la batería del portátil. En equipos sin batería no aparece.",
-            value_type="bool",
-            default=shell_config.BATTERY_INDICATOR_ENABLED,
-            config_attr="BATTERY_INDICATOR_ENABLED",
-            apply=APPLY_LIVE,
-            tier="A",
-            section="Extras",
-        ),
         # —— Widgets ——
         SettingDef(
             key="widgets.battery_visibility",
@@ -1186,6 +1174,23 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             section="Visualizador",
         ),
         # —— Estadísticas ——
+        SettingDef(
+            key="estadisticas.display_mode",
+            category=CategoryId.ESTADISTICAS,
+            label="Estadísticas en la barra",
+            description="Elige si se ven CPU/RAM, una estrella con los datos al pasar el cursor, o nada.",
+            value_type="choice",
+            default=shell_config.STATS_DISPLAY_MODE,
+            config_attr="STATS_DISPLAY_MODE",
+            apply=APPLY_LIVE,
+            choices=(
+                ("detailed", "Datos de CPU y RAM"),
+                ("icon", "Solo estrella · datos al pasar el cursor"),
+                ("hidden", "Ocultar estadísticas"),
+            ),
+            tier="A",
+            section="Barra",
+        ),
         SettingDef(
             key="estadisticas.update_interval_sec",
             category=CategoryId.ESTADISTICAS,

@@ -26,6 +26,7 @@ Window {
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
     LayerShell.Window.activateOnShow: false
     property var state: ({enabled: false, media: {}, cat: {}, workspaces: [], tray: [], network: {}, bluetooth: {}, battery: {}, sound: {}, clock: {}, tasks: {}, stats: {}})
+    property var state: ({enabled: false, media: {}, cat: {}, workspaces: [], tray: [], network: {}, battery: {}, bluetooth: {}, sound: {}, clock: {}, tasks: {}, stats: {}})
     property var spectrum: ({visible: false, bars: []})
     readonly property int topOffset: (state.top_margin || 0) - (state.retract || 0)
     property var buttons: [radial, sound, network, bluetooth, tasks, clock, settings, power]
@@ -81,6 +82,17 @@ Window {
         x: 2; height: parent.height; spacing: 8
         onWidthChanged: win.scheduleLayout()
         MediaBlock { id: media; anchors.verticalCenter: parent.verticalCenter; bar: win; payload: win.state.media || ({}) }
+        Text {
+            id: hostIdentity
+            anchors.verticalCenter: parent.verticalCenter
+            text: win.state.hostname || ""
+            color: Theme.c("text_muted")
+            font.pixelSize: 10
+            font.weight: Font.DemiBold
+            ToolTip.visible: hostHover.hovered
+            ToolTip.text: win.state.host_tooltip || text
+            HoverHandler { id: hostHover }
+        }
         BarButton { id: radial; anchors.verticalCenter: parent.verticalCenter; bar: win; target: "radial"; icon: "view-app-grid-symbolic"; tooltip: "Aplicaciones fijadas · clic derecho para administrar"; chrome: true }
         KeyboardCat {
             objectName: "bar-keyboard-cat"
@@ -110,10 +122,77 @@ Window {
             Row {
                 id: status
                 anchors.centerIn: parent; spacing: 2
-                BarButton { id: sound; radius: 0; width: 26; height: 49; iconSize: 17; bar: win; target: "sound"; icon: win.state.sound ? win.state.sound.icon || "" : ""; badge: win.state.sound ? win.state.sound.unread || 0 : 0; tooltip: "Sonido y notificaciones"; ink: win.state.sound && win.state.sound.paused ? Theme.c("warning") : win.state.sound && win.state.sound.muted ? Theme.c("error") : Theme.c("primary") }
+                Item {
+                    id: soundControl
+                    width: volumeHover.hovered ? 152 : 28; height: 49
+                    Behavior on width { NumberAnimation { duration: 140 } }
+                    HoverHandler { id: volumeHover }
+                    BarButton {
+                        id: sound; anchors.left: parent.left; width: 28; height: 49
+                        radius: 0; iconSize: 17; bar: win; target: "sound"
+                        icon: win.state.sound ? win.state.sound.icon || "" : ""
+                        badge: win.state.sound ? win.state.sound.unread || 0 : 0
+                        tooltip: "Sonido y notificaciones"
+                        ink: win.state.sound && win.state.sound.paused ? Theme.c("warning") : win.state.sound && win.state.sound.muted ? Theme.c("error") : Theme.c("primary")
+                    }
+                    Slider {
+                        id: volumeSlider
+                        anchors.left: sound.right; anchors.right: volumePercent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        from: 0; to: 100; stepSize: 1
+                        visible: volumeHover.hovered
+                        opacity: visible ? 1 : 0
+                        enabled: visible
+                        onValueChanged: if (pressed) win.send("volume", "sound", 1, sound.rect(), {value: Math.round(value)})
+                        background: Rectangle {
+                            x: volumeSlider.leftPadding; y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
+                            width: volumeSlider.availableWidth; height: 4; radius: 2
+                            color: Theme.surface("surface_alt")
+                            Rectangle { width: volumeSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: Theme.c("accent") }
+                        }
+                        handle: Rectangle {
+                            x: volumeSlider.leftPadding + volumeSlider.visualPosition * (volumeSlider.availableWidth - width)
+                            y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
+                            width: 12; height: 12; radius: 6
+                            color: Theme.c("text"); border.color: Theme.c("accent")
+                        }
+                    }
+                    Text {
+                        id: volumePercent
+                        anchors.right: parent.right; anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: volumeHover.hovered
+                        text: Math.round(volumeSlider.value) + "%"
+                        color: Theme.c("text_muted")
+                        font.pixelSize: 10
+                        width: 31
+                        horizontalAlignment: Text.AlignRight
+                    }
+                    Binding { target: volumeSlider; property: "value"; value: win.state.sound ? win.state.sound.volume || 0 : 0; when: !volumeSlider.pressed }
+                }
                 BarButton { id: network; radius: 0; bar: win; target: "network"; visible: !!icon; width: visible ? 26 : 0; height: 49; iconSize: 17; icon: win.state.network ? win.state.network.icon || "" : ""; tooltip: win.state.network ? win.state.network.tooltip || "" : ""
                     ink: Theme.networkInk(win.state.network ? win.state.network.state : "")
                     pulse: !!win.state.network && win.state.network.state === "connecting"
+                }
+                Item {
+                    id: batteryState
+                    visible: !!win.state.battery && !!win.state.battery.visible
+                    width: visible ? 50 : 0; height: 49
+                    Accessible.name: win.state.battery ? win.state.battery.tooltip || "Batería" : "Batería"
+                    Row {
+                        anchors.centerIn: parent; spacing: 1
+                        BarButton {
+                            width: 22; height: 40; iconSize: 17; interactive: false
+                            icon: win.state.battery ? win.state.battery.icon || "" : ""
+                            tooltip: win.state.battery ? win.state.battery.tooltip || "" : ""
+                            ink: Theme.batteryInk(win.state.battery ? win.state.battery.state || "" : "")
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: win.state.battery ? win.state.battery.percent || "" : ""
+                            color: Theme.c("text_muted"); font.pixelSize: 10
+                        }
+                    }
                 }
                 BarButton { id: bluetooth; radius: 0; width: 26; height: 49; iconSize: 17; bar: win; target: "bluetooth"; icon: win.state.bluetooth ? win.state.bluetooth.icon || "" : ""; tooltip: win.state.bluetooth ? win.state.bluetooth.tooltip || "" : ""; ink: Theme.bluetoothInk(win.state.bluetooth ? win.state.bluetooth.state : ""); pulse: !!win.state.bluetooth && win.state.bluetooth.state === "discovering" }
                 Row {

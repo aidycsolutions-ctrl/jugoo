@@ -6,14 +6,32 @@ Rectangle {
     id: root
     property var bar
     property var payload: ({})
-    width: 174; height: 40; radius: Theme.r(11)
-    color: Theme.surface("surface")
-    border.width: 1; border.color: Theme.c("border")
+    readonly property string displayMode: payload.display_mode || "detailed"
+    visible: displayMode !== "hidden"
+    width: displayMode === "icon" ? 28 : 174
+    height: displayMode === "icon" ? 28 : 40
+    radius: displayMode === "icon" ? 14 : Theme.r(11)
+    color: displayMode === "icon" ? "transparent" : Theme.surface("surface")
+    border.width: displayMode === "icon" ? 0 : 1; border.color: Theme.c("border")
     function thermal(level) {
         return Theme.c(level === "hot" ? "error" : level === "warm" ? "warning" : level === "cold" ? "info" : "success")
     }
+    Text {
+        anchors.centerIn: parent
+        visible: root.displayMode === "icon"
+        text: "✳"
+        color: Theme.c("success")
+        font.pixelSize: 22
+        ToolTip.visible: starHover.hovered
+        ToolTip.text: "CPU " + (root.payload.cpu === null || root.payload.cpu === undefined ? "--" : Math.round(root.payload.cpu) + "%")
+                      + " · " + (root.payload.temperature === null || root.payload.temperature === undefined ? "-- °C" : Math.round(root.payload.temperature) + " °C")
+                      + "\nRAM " + (root.payload.memory === null || root.payload.memory === undefined ? "--" : Math.round(root.payload.memory) + "%")
+                      + (root.payload.used ? " · " + (root.payload.used / 1073741824).toFixed(1) + " GB" : "")
+        HoverHandler { id: starHover }
+    }
     Column {
         x: 9; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+        visible: root.displayMode === "detailed"
         Text { text: "CPU " + (root.payload.cpu === null || root.payload.cpu === undefined ? "--" : Math.round(root.payload.cpu)) + "%"; color: Theme.c("text"); font.pixelSize: 10 }
         Row {
             spacing: 4
@@ -25,6 +43,7 @@ Rectangle {
     }
     BarButton {
         id: memory
+        visible: root.displayMode === "detailed"
         bar: root.bar; target: "memory"; x: 80; width: 59; height: 40
         tooltip: "Memoria y procesos"
         Column {
@@ -35,6 +54,7 @@ Rectangle {
     }
     Item {
         id: fan
+        visible: root.displayMode === "detailed"
         x: 144; width: 24; height: 24; anchors.verticalCenter: parent.verticalCenter
         Repeater {
             model: 6
@@ -49,5 +69,7 @@ Rectangle {
         RotationAnimator on rotation { from: 0; to: 360; duration: 2000; loops: Animation.Infinite; running: !!root.payload.fan && bar.state.animations && bar.visible }
         MouseArea { id: fanMouse; anchors.fill: parent; hoverEnabled: true }
     }
-    function report(anchors) { anchors.memory = bar.itemRect(memory) }
+    function report(anchors) {
+        if (root.displayMode === "detailed") anchors.memory = bar.itemRect(memory)
+    }
 }

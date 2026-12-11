@@ -6,7 +6,9 @@ Their anchors resolve to the rectangles reported by the native Qt layer.
 from __future__ import annotations
 
 import base64
+import getpass
 import json
+import socket
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -26,11 +28,12 @@ from ...widgets.multimedia.media_format import (
 from ...servicios.multimedia.media import is_strawberry_player
 from ...servicios.red.network import build_network_bar_tooltip, network_bar_icon_name, network_bar_visual_state
 from ...servicios.bluetooth.bluetooth import bluetooth_icon_name, bluetooth_visual_state, build_bluetooth_tooltip
+from ...servicios.energia.battery import battery_should_show, build_battery_tooltip
 from ..bridge.protocol import Message
 
 _EVENTS = (
     "workspace_changed", "window_opened", "window_closed", "active_window_changed",
-    "audio_changed", "media_changed", "media_display_mode_changed", "network_changed",
+    "audio_changed", "media_changed", "media_display_mode_changed", "network_changed", "battery_changed",
     "bluetooth_changed", "notifications_changed", "notifications_paused_changed",
     "tasks_changed", "settings_changed", "theme_changed", "workspace_accents_changed",
     "monitor_changed", "keyboard_cat_frame", "task_watcher_heartbeat", "task_watcher_reminder",
@@ -202,16 +205,17 @@ class QtBarHost:
                          "extra": max(0, len(ws.windows) - config.WORKSPACE_VISIBLE_ICON_LIMIT),
                          "empty_icon": empty_icon})
         network = shell.network_service.snapshot
+        battery = shell.battery_service.snapshot
         bluetooth = shell.bluetooth_service.snapshot
         system_volume = shell.audio_service.snapshot.system_volume
         stats = getattr(shell.stats_widget, "_last_stats", None)
-        stat = {}
+        stat = {"display_mode": shell.settings_manager.get("estadisticas.display_mode") or config.STATS_DISPLAY_MODE}
         if stats:
-            stat = {"cpu": stats.cpu.usage_percent, "temperature": stats.cpu.temperature_c,
+            stat.update({"cpu": stats.cpu.usage_percent, "temperature": stats.cpu.temperature_c,
                     "cpu_level": stats.cpu.temperature_level,
                     "cpu_fill": shell.stats_widget._temperature_bar_width(stats.cpu.temperature_c) / config.STATS_CPU_BAR_WIDTH, "memory": stats.memory.usage_percent,
                     "used": stats.memory.used_bytes, "gpu_level": stats.gpu.temperature_level,
-                    "fan": stats.gpu.fan_spinning, "gpu_tooltip": shell.stats_widget._gpu_tooltip(stats)}
+                    "fan": stats.gpu.fan_spinning, "gpu_tooltip": shell.stats_widget._gpu_tooltip(stats)})
         cat = shell.keyboard_cat_widget
         cat_file = f"keyboard_frame{cat._frame_index + 1}.svg" if cat._typing else "keyboard_standy.svg"
         icon_name = audio_output_icon_name(system_volume)
@@ -233,7 +237,10 @@ class QtBarHost:
                  "attention": item.status == "NeedsAttention"} for item in tray_items]
         current_ids = {item.address for item in shell.tray_service.snapshots}
         self._pixbuf_cache = {key: value for key, value in self._pixbuf_cache.items() if key in current_ids}
+        hostname = (socket.gethostname() or "PC").split(".")[0]
+        username = getpass.getuser() or "usuario"
         return {"enabled": True, "theme": self.center._theme_payload(), "height": 55, "top_margin": config.TOP_MARGIN, "retract": self.retract,
+                "hostname": hostname, "host_tooltip": f"{username}@{hostname}",
                 "monitor": self.monitor_name, "monitor_origin": self.monitor_origin, "animations": bool(config.SHELL_ANIMATIONS_ENABLED and (theme is None or theme.animation.enabled)),
                 "opacity": theme.effects.opacity if theme else 1, "starfield": config.STARFIELD_ENABLED, "background": theme.effects.background if theme else "space",
                 "radius": theme.shape.radius if theme else 16, "font": shell.settings_manager.get("apariencia.ui_font"),
@@ -252,6 +259,9 @@ class QtBarHost:
                 # laptops on Wi-Fi had no network icon).
                 "network": {"icon": network_bar_icon_name(network), "tooltip": build_network_bar_tooltip(network),
                             "state": network_bar_visual_state(network)},
+                "battery": {"visible": battery_should_show(battery, shell.settings_manager.get("widgets.battery_visibility")),
+                            "icon": battery.icon_name, "percent": battery.percent_label,
+                            "state": battery.status, "tooltip": build_battery_tooltip(battery)},
                 "bluetooth": {"icon": bluetooth_icon_name(bluetooth), "tooltip": build_bluetooth_tooltip(bluetooth),
                               "state": bluetooth_visual_state(bluetooth) or ""},
                 "sound": {"muted": bool(system_volume and system_volume.is_muted), "icon": icon_name or "audio-volume-high-symbolic", "unread": shell.notification_service.unread_count,
@@ -324,6 +334,12 @@ class QtBarHost:
             source, target = payload.get("source"), payload.get("destination")
             if source in ids and target in ids and source > 0 and target > 0 and source != target:
                 self.bus.emit("workspace_reorder_requested", {"source_workspace": source, "target_workspace": target})
+            return {"ok": True}
+        if kind == "volume":
+            try:
+                shell.audio_service.set_system_volume(max(0.0, min(1.5, float(payload.get("value", 0)) / 100.0)))
+            except (TypeError, ValueError):
+                pass
             return {"ok": True}
         if key.startswith("workspace:") and widget:
             wid = int(key.split(":", 1)[1])

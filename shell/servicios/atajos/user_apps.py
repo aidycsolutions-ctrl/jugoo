@@ -30,6 +30,7 @@ PROTECTED_KEY_SIGNATURES: frozenset[str] = frozenset(
         "SUPER+F",
         "SUPER+SHIFT+F",
         "SUPER+J",
+        "SUPER+SHIFT+J",  # restart the Jugoo shell
         "SUPER+K",
         "SUPER+Q",
         "SUPER+SHIFT+Q",

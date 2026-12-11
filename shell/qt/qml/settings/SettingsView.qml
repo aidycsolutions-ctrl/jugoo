@@ -44,6 +44,8 @@ Item {
     }
 
     function genericSettings() {
+        if (categoryId === "atajos")
+            return []
         var cat = root.currentCategory()
         if (!cat)
             return []
@@ -88,7 +90,7 @@ Item {
         Text {
             text: {
                 var cat = root.currentCategory()
-                return cat ? cat.title : "Configuración"
+                return root.categoryId === "atajos" ? "Atajos personalizados" : cat ? cat.title : "Configuración"
             }
             color: Theme.c("text", "#f2f0ff")
             font.pixelSize: 18
@@ -96,10 +98,12 @@ Item {
         }
         Text {
             visible: {
+                if (root.categoryId === "atajos") return true
                 var cat = root.currentCategory()
                 return !!(cat && cat.subtitle)
             }
             text: {
+                if (root.categoryId === "atajos") return "Administra combinaciones de teclado para abrir tus aplicaciones."
                 var cat = root.currentCategory()
                 return cat ? (cat.subtitle || "") : ""
             }
@@ -122,6 +126,14 @@ Item {
                 id: settingsColumn
                 width: parent.width
                 spacing: 10
+
+                    Loader {
+                        Layout.fillWidth: true
+                        active: root.categoryId === "atajos"
+                        visible: active
+                        height: active && item ? item.implicitHeight : 0
+                        sourceComponent: ShortcutSettings { }
+                    }
 
                 // —— General ——
                 Loader {
