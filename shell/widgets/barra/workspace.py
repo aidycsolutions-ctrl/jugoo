@@ -20,9 +20,11 @@ from ...config import (
     WORKSPACE_VISIBLE_ICON_LIMIT,
     WORKSPACES_PER_BLOCK,
 )
+from ... import config as shell_config
 from ...eventbus import EventBus
 from ...models import (
     AudioSnapshot,
+    AudioVisualizerSnapshot,
     HyprlandSnapshot,
     Window,
     Workspace,
@@ -30,7 +32,12 @@ from ...models import (
     WorkspaceAudioState,
     compose_workspace_blocks,
 )
-from ...ui.workspace_accents import accent_class_for_workspace
+from ...servicios.audio.audio_visualizer import AUDIO_VISUALIZER_CHANGED
+from ...ui.workspace_accents import (
+    accent_class_for_workspace,
+    register_workspace_accent_names,
+)
+from .workspace_mini_cava import WorkspaceMiniCava
 
 from ...servicios.escritorio.hyprland import WINDOW_ACTION_REQUESTED, WINDOW_MOVE_REQUESTED
 from ..aplicaciones.context_menu import MenuEntry, popup_application_menu
@@ -50,6 +57,23 @@ _WORKSPACE_DRAG_THRESHOLD_PX = 8
 _WINDOW_DRAG_TARGET = "application/x-jugoo-window-address"
 MINIMIZED_WORKSPACE = "special:minimizados"
 _ACCENT_CLASS_PREFIX = "ws-accent-"
+_NAMED_WORKSPACE_PRESENTATION = {
+    "gaming": ("Juegos", "input-keyboard-symbolic"),
+    "Musica": ("Música", "audio-x-generic-symbolic"),
+    "special:minimizados": ("Minimizados", "window-minimize-symbolic"),
+    "special:scratch": ("Scratch", "view-restore-symbolic"),
+    "special:special": ("Temporal", "view-dual-symbolic"),
+}
+
+
+def workspace_presentation(name: str) -> tuple[str, str]:
+    """Return a readable label and semantic icon for a workspace."""
+    if name.isdigit():
+        return f"Workspace {name}", "view-paged-symbolic"
+    if name in _NAMED_WORKSPACE_PRESENTATION:
+        return _NAMED_WORKSPACE_PRESENTATION[name]
+    label = name.split(":", 1)[-1].replace("_", " ").replace("-", " ").title()
+    return label or "Workspace", "view-grid-symbolic"
 
 
 class WorkspaceButton(Gtk.Button):
@@ -96,15 +120,23 @@ class WorkspaceButton(Gtk.Button):
         self._hover_surface.connect("leave-notify-event", self._on_pointer_leave)
         self._hover_surface.connect("button-press-event", self._on_hover_surface_press)
         self._configure_window_drop(self._hover_surface)
+        self._hover_surface.connect("draw", self._on_draw_cava)
+        self._hover_surface.connect("destroy", self._on_hover_destroy)
 
         self._content = Gtk.Stack()
         self._content.set_transition_type(Gtk.StackTransitionType.NONE)
         self._content.set_homogeneous(False)
-        self._dot = self._make_dot()
+        self._content.set_halign(Gtk.Align.CENTER)
+        self._content.set_valign(Gtk.Align.CENTER)
+        self._empty_icon = Gtk.Image()
+        self._empty_icon.get_style_context().add_class("workspace-empty-icon")
+        self._empty_icon.set_from_icon_name("view-paged-symbolic", Gtk.IconSize.MENU)
+        self._empty_icon.set_pixel_size(16)
         self._icons = Gtk.Box(spacing=APPLICATION_ICON_SPACING)
         self._icons.get_style_context().add_class("application-icons")
-        self._content.add_named(self._dot, "dot")
+        self._content.add_named(self._empty_icon, "empty-icon")
         self._content.add_named(self._icons, "icons")
+        self._mini_cava = WorkspaceMiniCava(on_redraw=self._hover_surface.queue_draw)
         self._hover_surface.add(self._content)
         self.add(self._hover_surface)
         self._content.show_all()
@@ -153,6 +185,16 @@ class WorkspaceButton(Gtk.Button):
         self.emit("workspace-left", self.workspace_id)
         return False
 
+    def _on_draw_cava(self, widget: Gtk.Widget, cr) -> bool:
+        if not shell_config.WORKSPACE_MINI_CAVA_ENABLED:
+            return False
+        allocation = widget.get_allocation()
+        self._mini_cava.paint(cr, max(1, allocation.width), max(1, allocation.height))
+        return False
+
+    def _on_hover_destroy(self, *_args) -> None:
+        self._mini_cava.close()
+
     def update(self, workspace: Workspace) -> None:
         """Apply only the visual differences for this workspace."""
         previous = self._workspace
@@ -172,7 +214,17 @@ class WorkspaceButton(Gtk.Button):
         else:
             context.remove_class("active")
 
-        if workspace.icons:
+        label, _icon = workspace_presentation(workspace.name)
+        if workspace.windows:
+            count = len(workspace.windows)
+            detail = "1 ventana" if count == 1 else f"{count} ventanas"
+        else:
+            detail = "vacío"
+        self.set_tooltip_text(f"{label} · {detail}")
+
+        named_workspace = workspace.is_special or workspace.id < 0 or not workspace.name.isdigit()
+        if workspace.windows:
+            context.remove_class("named-workspace")
             context.remove_class("empty-active")
             if (
                 previous is None
@@ -183,13 +235,23 @@ class WorkspaceButton(Gtk.Button):
                 self._set_icons(workspace)
             self._content.set_visible_child_name("icons")
         else:
+            if named_workspace:
+                context.add_class("named-workspace")
+            else:
+                context.remove_class("named-workspace")
             if workspace.active:
                 context.add_class("empty-active")
             else:
                 context.remove_class("empty-active")
-            self._content.set_visible_child_name("dot")
+            self._show_empty_workspace(workspace)
+            self._content.set_visible_child_name("empty-icon")
 
         self._workspace = workspace
+
+    def _show_empty_workspace(self, workspace: Workspace) -> None:
+        _label, icon = workspace_presentation(workspace.name)
+        self._empty_icon.set_from_icon_name(icon, Gtk.IconSize.MENU)
+        self._empty_icon.set_pixel_size(16)
 
     def _apply_accent_classes(self, workspace_name: str) -> None:
         context = self.get_style_context()
@@ -201,8 +263,9 @@ class WorkspaceButton(Gtk.Button):
             return
         context.add_class("ws-accent")
         context.add_class(accent_class)
+
     def update_audio_state(self, audio_state: WorkspaceAudioState | None) -> None:
-        """Apply CSS classes reflecting audio status of this workspace."""
+        """Drive the mini cava from this workspace's playback summary."""
         context = self.get_style_context()
         has_audio = bool(audio_state and audio_state.has_audio)
         is_playing = bool(audio_state and audio_state.is_playing)
@@ -212,26 +275,30 @@ class WorkspaceButton(Gtk.Button):
             context.add_class("audio-has-stream")
         else:
             context.remove_class("audio-has-stream")
-
         if is_playing:
             context.add_class("audio-playing")
         else:
             context.remove_class("audio-playing")
-
         if is_muted:
             context.add_class("audio-muted")
         else:
             context.remove_class("audio-muted")
 
+        self._mini_cava.set_audio_state(
+            has_audio=has_audio and shell_config.WORKSPACE_MINI_CAVA_ENABLED,
+            playing=is_playing and shell_config.WORKSPACE_MINI_CAVA_ENABLED,
+            muted=is_muted,
+        )
+
+    def set_live_cava_bars(self, bars: tuple[float, ...] | None) -> None:
+        if not shell_config.WORKSPACE_MINI_CAVA_ENABLED:
+            self._mini_cava.set_live_bars(None)
+            return
+        self._mini_cava.set_live_bars(bars)
+
     @property
     def workspace(self) -> Workspace | None:
         return self._workspace
-
-    @staticmethod
-    def _make_dot() -> Gtk.Label:
-        dot = Gtk.Label(label="●")
-        dot.get_style_context().add_class("workspace-dot")
-        return dot
 
     def _set_icons(self, workspace: Workspace) -> None:
         for child in self._icons.get_children():
@@ -287,7 +354,16 @@ class WorkspaceApplicationIcon(Gtk.EventBox):
         if focused:
             context.add_class("focused")
 
-        image = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
+        if icon_name.startswith("/"):
+            image = Gtk.Image()
+            from gi.repository import GdkPixbuf
+            size = FOCUSED_APPLICATION_ICON_SIZE if focused else APPLICATION_ICON_SIZE
+            try:
+                image.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_name, size, size, True))
+            except GLib.Error:
+                image.set_from_icon_name("applications-games-symbolic", Gtk.IconSize.MENU)
+        else:
+            image = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU)
         image.set_pixel_size(FOCUSED_APPLICATION_ICON_SIZE if focused else APPLICATION_ICON_SIZE)
         self.add(image)
         self.add_events(
@@ -393,6 +469,8 @@ class WorkspaceWidget(Gtk.Box):
         self.buttons: dict[int, WorkspaceButton] = {}
         self.block_widgets: dict[int, WorkspaceBlockWidget] = {}
         self._audio_snapshot: AudioSnapshot | None = None
+        self._visualizer_snapshot = AudioVisualizerSnapshot.hidden()
+        self._playing_workspace_ids: set[int] = set()
         self._all_workspaces: tuple[Workspace, ...] = ()
         self._current_workspaces: tuple[Workspace, ...] = ()
         self.block_order: tuple[int, ...] = ()
@@ -407,11 +485,13 @@ class WorkspaceWidget(Gtk.Box):
         self._event_bus.subscribe(WINDOW_OPENED, self._on_workspace_changed)
         self._event_bus.subscribe(WINDOW_CLOSED, self._on_workspace_changed)
         self._event_bus.subscribe(AUDIO_CHANGED, self._on_audio_changed)
+        self._event_bus.subscribe(AUDIO_VISUALIZER_CHANGED, self._on_visualizer_changed)
         self._event_bus.subscribe(WORKSPACE_ACCENTS_CHANGED, self._on_accents_changed)
         self.connect("destroy", self._on_destroy)
 
     def render(self, workspaces: Iterable[Workspace]) -> None:
         workspaces = tuple(workspaces)
+        register_workspace_accent_names(workspace.name for workspace in workspaces)
         self._all_workspaces = workspaces
         blocks = compose_workspace_blocks(workspaces, WORKSPACES_PER_BLOCK)
         block_map = {block.block_index: block for block in blocks}
@@ -680,11 +760,33 @@ class WorkspaceWidget(Gtk.Box):
         self._audio_snapshot = snapshot
         GLib.idle_add(self._apply_audio_snapshot, snapshot)
 
+    def _on_visualizer_changed(self, snapshot: AudioVisualizerSnapshot) -> None:
+        if not isinstance(snapshot, AudioVisualizerSnapshot):
+            return
+        GLib.idle_add(self._store_visualizer_snapshot, snapshot)
+
+    def _store_visualizer_snapshot(self, snapshot: AudioVisualizerSnapshot) -> bool:
+        self._visualizer_snapshot = snapshot
+        self._push_live_cava()
+        return False
+
     def _apply_audio_snapshot(self, snapshot: AudioSnapshot) -> bool:
+        playing_ids: set[int] = set()
         for ws_id, button in self.buttons.items():
             audio_state = snapshot.get_workspace_audio(ws_id)
             button.update_audio_state(audio_state)
+            if audio_state.is_playing and not audio_state.has_muted:
+                playing_ids.add(ws_id)
+        self._playing_workspace_ids = playing_ids
+        self._push_live_cava()
         return False
+
+    def _push_live_cava(self) -> None:
+        live = None
+        if self._visualizer_snapshot.visible and self._visualizer_snapshot.bars:
+            live = self._visualizer_snapshot.bars
+        for ws_id, button in self.buttons.items():
+            button.set_live_cava_bars(live if ws_id in self._playing_workspace_ids else None)
 
     def _on_destroy(self, *_args) -> None:
         self._reset_workspace_drag()
@@ -692,4 +794,5 @@ class WorkspaceWidget(Gtk.Box):
         self._event_bus.unsubscribe(WINDOW_OPENED, self._on_workspace_changed)
         self._event_bus.unsubscribe(WINDOW_CLOSED, self._on_workspace_changed)
         self._event_bus.unsubscribe(AUDIO_CHANGED, self._on_audio_changed)
+        self._event_bus.unsubscribe(AUDIO_VISUALIZER_CHANGED, self._on_visualizer_changed)
         self._event_bus.unsubscribe(WORKSPACE_ACCENTS_CHANGED, self._on_accents_changed)

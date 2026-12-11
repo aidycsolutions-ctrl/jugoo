@@ -6,8 +6,9 @@ __pycache__/
 # Logs
 *.log
 
-# Virtual environments
+# Virtual environments / local Python vendor (PyQt6 wheel fallback)
 .venv/
+.vendor/
 venv/
 env/
 
@@ -31,3 +32,15 @@ notifications.json
 # Personal profile photos (copied into shell/assets on pick)
 shell/assets/usuario.*
 shell/assets/pc.*
+
+# lIBRETO
+ARCHITECTURE.md
+DECISIONS.md
+DESIGN.md
+MEMORY.md
+PRD.md
+RULES.md
+TASKS.md
+
+# Personal notes
+/notas/

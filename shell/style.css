@@ -13,6 +13,15 @@ window#shell {
     background-color: transparent;
 }
 
+window#shell-radial-launcher,
+drawingarea#shell-radial-launcher-canvas {
+    background-color: transparent;
+}
+
+drawingarea.radial-launcher-canvas {
+    color: @shell_text_primary;
+}
+
 box.shell-bar-host {
     background-color: transparent;
 }
@@ -52,6 +61,29 @@ window#shell box#shell-left > eventbox.active-window-widget {
 window#shell box#shell-left > box.pinned-apps-widget {
     margin-top: 4px;
     margin-bottom: 4px;
+    padding: 0;
+    background-color: transparent;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+button.radial-launcher-button {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 2px;
+    color: @shell_text_secondary;
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+button.radial-launcher-button:hover,
+button.radial-launcher-button.expanded {
+    color: @shell_text_primary;
+    background-color: transparent;
+    border-color: transparent;
 }
 
 /* Restore the old 4px bar inset for regions that should not touch the edges. */
@@ -71,6 +103,26 @@ box.shell-module {
     border-radius: 16px;
     padding: 3px 10px;
     margin: 0 3px;
+}
+
+/* Nested modules inside a group share one capsule — flatten their own surface. */
+box.shell-module-group > box.shell-module {
+    background-color: transparent;
+    border-radius: 0;
+    padding: 0;
+    margin: 0;
+}
+
+box.shell-module-group > box.notifications-widget,
+box.shell-module-group > box.ethernet-widget,
+box.shell-module-group > box.bluetooth-widget,
+box.shell-module-group > box.tasks-widget {
+    padding: 0;
+}
+
+box.shell-module-group > box.clock-widget {
+    padding: 0 2px 0 4px;
+    min-width: 0;
 }
 
 /* Free-floating cat: no capsule, sits on the bar floor next to pinned apps. */
@@ -147,7 +199,7 @@ label.shell-text-muted {
 }
 
 eventbox.workspace-block {
-    border-radius: 10px;
+    border-radius: 0;
     padding: 1px;
 }
 
@@ -167,11 +219,12 @@ eventbox.workspace-block.drop-target {
 button.workspace-button {
     background: transparent;
     border: 0;
-    border-radius: 10px;
+    border-radius: 0;
     box-shadow: none;
     min-width: 24px;
     min-height: 24px;
-    padding: 2px 5px;
+    /* No side padding so the mini cava can run edge-to-edge. */
+    padding: 2px 0;
 }
 
 button.workspace-button:hover {
@@ -194,22 +247,27 @@ button.workspace-button.drop-target {
     box-shadow: inset 0 -3px 0 @shell_accent;
 }
 
-label.workspace-dot {
-    color: @shell_text_muted;
-    font-family: sans-serif;
-    font-size: 13px;
-}
-
-button.workspace-button.empty-active label.workspace-dot {
-    color: @shell_accent;
-}
-
 button.workspace-button.active {
     background-color: @shell_accent_soft;
 }
 
+button.workspace-button.empty-active {
+    background-color: transparent;
+    box-shadow: inset 0 -2px 0 @shell_accent;
+}
+
+image.workspace-empty-icon {
+    min-width: 16px;
+    min-height: 16px;
+    color: @shell_text_muted;
+}
+
+button.workspace-button.empty-active image.workspace-empty-icon {
+    color: @shell_accent;
+}
+
 box.application-icons {
-    padding: 0 2px;
+    padding: 0 4px;
 }
 
 box.application-icons image {
@@ -221,21 +279,39 @@ button.workspace-button.special,
 button.workspace-button.ws-accent {
     /* Per-workspace colors come from workspace_accents CSS provider.
        Keep a soft fallback only when no accent class resolved yet. */
-    border-radius: 8px;
+    border-radius: 0;
 }
 
 button.workspace-button.special:not(.ws-accent) {
-    background-color: @shell_special_soft;
-    border: 1px solid alpha(@shell_special, 0.38);
+    background-color: transparent;
+    border: 0;
 }
 
 button.workspace-button.special:not(.ws-accent).active {
-    background-color: @shell_special_active;
+    background-color: transparent;
+    box-shadow: inset 0 -2px 0 @shell_special;
 }
 
 button.workspace-button.special.active.audio-has-stream:not(.ws-accent),
 button.workspace-button.special.active.audio-playing:not(.ws-accent) {
-    background-color: @shell_special_active;
+    background-color: transparent;
+}
+
+button.workspace-button.named-workspace {
+    min-width: 0;
+    padding: 3px 7px;
+    border-radius: 5px;
+}
+
+button.workspace-button.named-workspace:hover {
+    background-color: @shell_hover_bg;
+}
+
+button.workspace-button.named-workspace.active,
+button.workspace-button.named-workspace.active.audio-has-stream,
+button.workspace-button.named-workspace.active.audio-playing {
+    background-color: transparent;
+    box-shadow: inset 0 -2px 0 @shell_accent;
 }
 
 label.workspace-overflow {
@@ -247,7 +323,7 @@ label.workspace-overflow {
 
 eventbox.workspace-application-icon.focused {
     background-color: @shell_hover_bg;
-    border-radius: 8px;
+    border-radius: 0;
     padding: 1px;
 }
 
@@ -256,34 +332,7 @@ eventbox.workspace-application-icon.focused image {
     min-height: 21px;
 }
 
-/* Audio status indicators on workspace buttons */
-button.workspace-button.audio-has-stream {
-    background-image: linear-gradient(
-        to top,
-        alpha(@shell_accent, 0.55) 0,
-        alpha(@shell_accent, 0.55) 3px,
-        transparent 3px
-    );
-}
-
-button.workspace-button.audio-playing {
-    background-image: linear-gradient(
-        to top,
-        @shell_accent 0,
-        @shell_accent 3px,
-        transparent 3px
-    );
-}
-
-button.workspace-button.audio-muted {
-    background-image: linear-gradient(
-        to top,
-        @shell_danger 0,
-        @shell_danger 3px,
-        transparent 3px
-    );
-}
-
+/* Audio status: mini cava lives in the widget; keep soft active tint only. */
 button.workspace-button.active.audio-has-stream,
 button.workspace-button.active.audio-playing {
     background-color: @shell_accent_soft;
@@ -423,6 +472,22 @@ drawingarea.active-window-spectrum {
     background-color: transparent;
 }
 
+image.active-window-player-artwork {
+    min-width: 24px;
+    min-height: 24px;
+}
+
+/* The player cover is sized from the block allocation. These negative margins
+   consume only the normal CAVA chrome, so it begins at the player origin and
+   fills its height without increasing the bar's requested height. */
+eventbox.active-window-widget.active-window-player-mode image.active-window-player-artwork {
+    margin: -5px 0 -5px -6px;
+}
+
+eventbox.active-window-player-hit-zone {
+    background-color: transparent;
+}
+
 /* ==========================================================================
    5c. Widgets — Pinned application dock
    ========================================================================== */
@@ -497,39 +562,33 @@ window#shell-pinned-overflow {
     background-color: transparent;
 }
 
-box.pinned-apps-add-panel {
-    min-width: 380px;
-    padding: 8px 10px 10px;
-}
-
-label.pinned-apps-add-label {
-    color: @shell_text_primary;
-    font-weight: 600;
-    margin: 2px 0 0;
-}
-
-entry.pinned-apps-search {
-    min-height: 36px;
-    min-width: 340px;
-    margin-top: 4px;
-}
-
-button.pinned-apps-add-row {
-    min-height: 36px;
-    padding: 4px 8px;
-    border-radius: 8px;
-}
-
-button.pinned-apps-add-row:hover {
-    background-color: @shell_hover_bg_soft;
-}
-
-flowbox.pinned-apps-overflow-content {
+box.pinned-apps-overflow-content {
     background-color: @shell_bar_bg;
     border: 1px solid @shell_bar_border;
-    border-radius: 0 0 14px 14px;
-    padding: 6px 8px;
+    border-radius: 0;
+    padding: 6px 8px 4px;
     box-shadow: 0 6px 16px @shell_shadow;
+}
+
+label.pinned-apps-overflow-title {
+    color: @shell_text_muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    padding: 0 2px 0;
+}
+
+scrolledwindow.pinned-apps-overflow-scroll {
+    background: transparent;
+    border: none;
+    min-height: 0;
+}
+
+flowbox.pinned-apps-overflow-grid {
+    background: transparent;
+    border: none;
+    padding: 0;
+    min-height: 0;
 }
 
 /* ==========================================================================
@@ -606,21 +665,11 @@ eventbox.launcher-backdrop {
     background-color: @shell_backdrop;
 }
 
-scrolledwindow.picker-door-clip {
-    background-color: transparent;
-    border: none;
-}
-
-scrolledwindow.picker-door-clip scrollbar {
-    opacity: 0;
-    min-width: 0;
-    min-height: 0;
-}
-
 box.launcher-card {
     background-color: @shell_surface_bg_panel;
     border: 1px solid @shell_border_strong;
-    border-radius: 16px;
+    /* Square — Hyprland owns window rounding. */
+    border-radius: 0;
     padding: 12px;
     box-shadow: 0 12px 32px @shell_shadow;
 }
@@ -632,7 +681,7 @@ box.launcher-card.control-center-shell {
     background-image: none;
     background-color: alpha(@shell_surface_bg_elevated, 0.55);
     border: 1px solid @shell_border_strong;
-    border-radius: 16px;
+    border-radius: 0;
     padding: 0;
     box-shadow: 0 12px 32px @shell_shadow;
 }
@@ -944,16 +993,59 @@ button.launcher-favorite-button.favorited {
     color: @shell_accent;
 }
 
-menu.shell-app-menu,
-popover.shell-app-menu {
-    background-color: @shell_surface_bg_panel;
-    border: 1px solid @shell_border_strong;
-    border-radius: 10px;
-    padding: 6px;
+box.application-info-popup,
+scrolledwindow.application-info-scroll,
+scrolledwindow.application-info-scroll > viewport {
+    background-color: transparent;
+    border: none;
 }
 
-eventbox.launcher-menu-catcher {
+box.application-info-field {
+    background-color: @shell_hover_bg_faint;
+    border: 1px solid @shell_border_subtle;
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+
+label.application-info-title {
+    color: @shell_text_primary;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+button.application-info-back {
+    background-color: @shell_hover_bg_faint;
+    border: 1px solid @shell_border_subtle;
+    border-radius: 8px;
+    color: @shell_text_primary;
+    padding: 4px 8px;
+}
+
+button.application-info-back:hover {
+    background-color: @shell_hover_bg_soft;
+}
+
+label.application-info-label {
+    color: @shell_text_secondary;
+    font-size: 10.5px;
+    font-weight: 600;
+}
+
+label.application-info-value {
+    color: @shell_text_primary;
+    font-size: 12px;
+}
+
+label.application-info-command {
+    color: @shell_text_primary;
+    font-family: monospace;
+    font-size: 11.5px;
+}
+
+popover.launcher-context-popover {
     background-color: transparent;
+    border: none;
+    padding: 0;
 }
 
 box.launcher-action-menu {
@@ -963,6 +1055,67 @@ box.launcher-action-menu {
     padding: 6px;
     min-width: 196px;
     box-shadow: 0 8px 20px @shell_shadow;
+}
+
+menu.shell-app-menu,
+popover.shell-app-menu,
+box.shell-app-menu {
+    background-color: transparent;
+    border: 0;
+    padding: 4px;
+}
+
+window#shell-app-menu-window {
+    background-color: transparent;
+}
+
+box.shell-app-menu-panel {
+    background-color: @shell_surface_bg_panel;
+    border: 1px solid @shell_border_strong;
+    border-radius: 10px;
+    padding: 6px;
+    min-width: 200px;
+    box-shadow: 0 8px 20px @shell_shadow;
+}
+
+scrolledwindow.shell-app-menu-scroll {
+    background: transparent;
+    border: none;
+}
+
+label.shell-app-menu-header {
+    opacity: 0.7;
+    padding: 6px 10px 2px;
+    color: @shell_text_muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+menuitem.shell-app-menu-header {
+    opacity: 0.7;
+    padding: 4px 10px 2px;
+}
+
+menuitem.shell-app-menu-header label {
+    color: @shell_text_muted;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+menuitem.shell-app-menu-target,
+button.shell-app-menu-target {
+    border-radius: 8px;
+    padding: 4px 8px;
+}
+
+menuitem.shell-app-menu-target:hover {
+    background-color: @shell_hover_bg_soft;
+}
+
+eventbox.launcher-menu-catcher {
+    background-color: transparent;
 }
 
 button.shell-app-menu-item {
@@ -979,6 +1132,13 @@ button.shell-app-menu-item:hover {
 
 flowbox.picker-emoji-grid {
     background: transparent;
+}
+
+label.picker-emoji-section-title {
+    color: @shell_text_secondary;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 8px 2px 2px;
 }
 
 flowboxchild.picker-emoji-cell {
@@ -1017,7 +1177,8 @@ box.workspace-popup-content,
 box.volume-osd-content {
     background-color: @shell_surface_bg_elevated;
     border: 1px solid @shell_border_medium;
-    border-radius: 16px;
+    /* Square — Hyprland owns window rounding. */
+    border-radius: 0;
     box-shadow: 0 6px 18px @shell_shadow;
 }
 
@@ -1216,6 +1377,12 @@ box.media-popup-artwork-frame {
 image.media-popup-artwork {
     min-width: 0;
     min-height: 0;
+}
+
+spinner.track-change-spinner {
+    opacity: 0.92;
+    min-width: 22px;
+    min-height: 22px;
 }
 
 label.media-popup-title {
@@ -1427,7 +1594,8 @@ box.tasks-popup-content,
 box.clock-calendar-content {
     background-color: @shell_surface_bg_panel;
     border: 1px solid @shell_border_strong;
-    border-radius: 16px;
+    /* Square — Hyprland owns window rounding. */
+    border-radius: 0;
     box-shadow: 0 6px 18px @shell_shadow;
 }
 
@@ -1548,6 +1716,25 @@ label.task-composer-label {
     color: @shell_text_secondary;
     font-size: 11px;
     min-width: 72px;
+}
+
+box.date-entry {
+    background-color: transparent;
+}
+
+entry.date-entry-field {
+    min-height: 28px;
+}
+
+popover.date-entry-popover,
+window.date-entry-popover {
+    background-color: @shell_surface_bg_panel;
+    border: 1px solid @shell_border_strong;
+    padding: 6px;
+}
+
+calendar.date-entry-calendar {
+    background-color: transparent;
 }
 
 radiobutton.task-composer-repeat {
@@ -1802,7 +1989,8 @@ window#shell-memory-popup {
 box.memory-popup-content {
     background-color: @shell_surface_bg_elevated;
     border: 1px solid @shell_border_medium;
-    border-radius: 10px;
+    /* Square — Hyprland owns window rounding. */
+    border-radius: 0;
     padding: 10px 12px;
     min-width: 190px;
 }
@@ -2105,6 +2293,51 @@ button.phone-button.phone-low label.phone-battery {
 
 
 /* ==========================================================================
+   9b. Widgets — Bluetooth
+   ========================================================================== */
+
+box.bluetooth-widget {
+    padding: 2px 6px;
+    min-height: 24px;
+}
+
+button.bluetooth-button {
+    background: transparent;
+    border: 0;
+    border-radius: 10px;
+    box-shadow: none;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 2px 4px;
+}
+
+button.bluetooth-button:hover {
+    background-color: @shell_hover_bg;
+}
+
+button.bluetooth-button image.bluetooth-icon {
+    color: @shell_text_primary;
+}
+
+button.bluetooth-button.bluetooth-state-connected image.bluetooth-icon {
+    color: @shell_success;
+}
+
+button.bluetooth-button.bluetooth-state-unavailable image.bluetooth-icon,
+button.bluetooth-button.bluetooth-state-disabled image.bluetooth-icon {
+    color: @shell_text_muted;
+}
+
+button.bluetooth-button.bluetooth-state-disconnected image.bluetooth-icon {
+    color: @shell_text_muted;
+}
+
+button.bluetooth-button.bluetooth-state-discovering image.bluetooth-icon {
+    color: @shell_accent;
+}
+
+
+/* ==========================================================================
    10. Widgets — Power menu
    ========================================================================== */
 
@@ -2185,14 +2418,78 @@ box.notification-popup-content {
         to(alpha(@shell_special, 0.10))
     );
     border: 1px solid alpha(@shell_secondary, 0.34);
-    border-radius: 16px;
+    /* Square — Hyprland owns window rounding. */
+    border-radius: 0;
     box-shadow:
         inset 0 1px 0 @shell_glass_highlight,
         inset 1px 0 0 alpha(@shell_secondary, 0.14),
         inset 0 -1px 0 alpha(@shell_special, 0.22),
         inset -1px 0 0 alpha(@shell_text_primary, 0.12),
         0 6px 18px @shell_shadow;
-    min-width: 440px;
+    min-width: 360px;
+}
+
+/* The grouped card rests behind this window: nothing of it may show through. */
+window#shell-notifications.notification-deck-host {
+    background-color: @theme_surface_alt;
+}
+
+window#shell-notification-deck {
+    background-color: transparent;
+}
+
+box.notification-deck-pane {
+    background-color: @shell_surface_bg_panel;
+    background-image: -gtk-gradient(
+        linear,
+        left top,
+        right bottom,
+        from(alpha(@shell_secondary, 0.16)),
+        color-stop(0.48, alpha(@shell_text_primary, 0.035)),
+        to(alpha(@shell_special, 0.10))
+    );
+    border: 1px solid alpha(@shell_secondary, 0.34);
+    border-radius: 0;
+    padding: 8px 10px;
+}
+
+button.notification-deck-more {
+    margin-top: 4px;
+    padding: 4px 8px;
+    color: alpha(@shell_text_primary, 0.75);
+}
+
+button.notification-deck-more:hover {
+    color: @shell_text_primary;
+    background-color: alpha(@shell_secondary, 0.18);
+}
+
+scrolledwindow.notification-deck-scroll scrollbar {
+    background-color: transparent;
+    border: none;
+}
+
+scrolledwindow.notification-deck-scroll scrollbar slider {
+    min-width: 4px;
+    border-radius: 2px;
+    border: none;
+    background-color: alpha(@shell_secondary, 0.45);
+}
+
+scrolledwindow.notification-deck-scroll scrollbar slider:hover {
+    background-color: alpha(@shell_secondary, 0.75);
+}
+
+box.notification-popup-main {
+    min-width: 360px;
+}
+
+label.notification-stack-title {
+    color: @shell_text_primary;
+    font-size: 12px;
+    font-weight: 700;
+    min-width: 0;
+    padding: 2px 2px 4px 2px;
 }
 
 box.notification-popup-header {
@@ -2237,6 +2534,13 @@ label.notification-popup-paused {
     color: @shell_text_secondary;
     font-size: 11px;
     padding: 0 12px 4px 12px;
+}
+
+label.notification-popup-sound-disabled {
+    color: @shell_text_secondary;
+    font-size: 11px;
+    padding: 4px 8px;
+    border-left: 2px solid @shell_accent;
 }
 
 box.notification-popup-muted-apps {
@@ -2357,7 +2661,7 @@ box.notification-group-row {
     background-color: @shell_surface_bg;
     border: 1px solid @shell_border_strong;
     border-radius: 10px;
-    padding: 10px 12px;
+    padding: 7px 12px;
     min-width: 0;
 }
 
@@ -2463,18 +2767,15 @@ entry.notification-reply-entry placeholder {
     color: @shell_text_muted;
 }
 
-window#shell-notification-group-window {
-    background-color: transparent;
+box.notification-group-row-tools {
+    min-width: 0;
 }
 
-box.notification-group-window-content {
-    background-color: @shell_surface_bg_panel;
-    border: 1px solid @shell_border_strong;
-    border-radius: 14px;
-    padding: 8px;
-    box-shadow:
-        inset 0 1px 0 @shell_glass_highlight,
-        0 8px 24px @shell_shadow;
+label.notification-group-row-tools-label {
+    color: @shell_text_secondary;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.9;
 }
 
 box.notification-group-window-header {
@@ -2490,13 +2791,6 @@ label.notification-group-window-title {
 box.notification-group-window-list {
     background-color: transparent;
     padding: 0;
-}
-
-popover.notification-group-popover {
-    background-color: @shell_surface_bg_panel;
-    border: 1px solid @shell_border_strong;
-    border-radius: 12px;
-    padding: 4px;
 }
 
 eventbox.notification-mini-row {
@@ -2547,7 +2841,8 @@ box.notification-toast-container {
 box.notification-toast-content {
     background-color: @shell_surface_bg_panel;
     border: 1px solid @shell_border_strong;
-    border-radius: 14px;
+    /* Square — Hyprland owns window rounding. */
+    border-radius: 0;
     padding: 10px 14px;
     min-width: 400px;
     box-shadow:
@@ -2734,6 +3029,20 @@ label.notification-whisper-summary {
     opacity: 0.92;
 }
 
+label.notification-whisper-sep {
+    color: @shell_text_muted;
+    font-size: 11px;
+    opacity: 0.55;
+}
+
+label.notification-whisper-message {
+    color: @shell_text_secondary;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    opacity: 0.88;
+}
+
 /* ==========================================================================
    Assistant card (Jugoo speaking — distinct from toast notifications)
    ========================================================================== */
@@ -2756,7 +3065,8 @@ box.assistant-card-layer {
 box.assistant-card-content {
     background-color: @shell_surface_bg_panel;
     border: 1px solid @shell_border_strong;
-    border-radius: 18px;
+    /* Square — Hyprland owns window rounding. */
+    border-radius: 0;
     padding: 16px 18px 14px 18px;
     min-width: 360px;
     box-shadow:
@@ -3015,6 +3325,23 @@ label.control-center-wifi-ssid {
     color: @shell_text_primary;
 }
 
+listbox.control-center-bluetooth-list {
+    background: transparent;
+}
+
+row.control-center-bluetooth-row {
+    border-radius: 8px;
+    margin: 2px 0;
+}
+
+row.control-center-bluetooth-row-active {
+    background-color: @shell_hover_bg_faint;
+}
+
+label.control-center-bluetooth-name {
+    color: @shell_text_primary;
+}
+
 label.control-center-hotspot-sharing {
     color: @shell_text_primary;
     font-size: 12px;
@@ -3103,8 +3430,46 @@ eventbox.tray-item-attention {
     background-color: alpha(@shell_danger, 0.12);
 }
 
+/* GTK menus (including D-Bus submenus) share the live semantic palette. */
+menu {
+    color: @shell_text_primary;
+    background-color: @theme_surface_alt;
+    background-image: none;
+}
+
+menu menuitem {
+    color: @shell_text_primary;
+    background-color: transparent;
+    background-image: none;
+    text-shadow: none;
+}
+
+menu menuitem label,
+menu menuitem image,
+menu menuitem arrow,
+menu menuitem check,
+menu menuitem radio {
+    color: inherit;
+    -gtk-icon-shadow: none;
+}
+
+menu menuitem:hover {
+    color: @shell_text_primary;
+    background-color: @theme_surface_hover;
+}
+
+menu menuitem:disabled,
+menu menuitem:disabled label,
+menu menuitem:disabled image {
+    color: @shell_text_secondary;
+}
+
+menu separator {
+    background-color: @shell_border_medium;
+}
+
 menu.tray-menu {
-    background-color: @shell_surface_bg_panel;
+    background-color: @theme_surface_alt;
     border: 1px solid @shell_border_strong;
     border-radius: 10px;
     padding: 4px;
@@ -3141,6 +3506,12 @@ progressbar.volume-osd-bar trough {
 
 progressbar.volume-osd-bar progress {
     background-color: @shell_accent;
+    border-radius: 999px;
+    min-height: 10px;
+}
+
+progressbar.volume-osd-bar.volume-osd-over progress {
+    background-color: @shell_warning;
     border-radius: 999px;
     min-height: 10px;
 }
@@ -3342,9 +3713,21 @@ box.settings-wallpaper {
     padding: 10px 12px;
 }
 
-frame.settings-wallpaper-preview {
+box.settings-wallpaper-editor {
+    background-color: @shell_hover_bg_faint;
     border: 1px solid @shell_border_subtle;
+    border-radius: 12px;
+    padding: 10px 12px;
+}
+
+frame.settings-wallpaper-preview {
+    background-color: alpha(@shell_surface_bg_panel, 0.65);
+    border: 1px solid @shell_border_medium;
     border-radius: 10px;
+}
+
+frame.settings-wallpaper-preview image {
+    border-radius: 8px;
 }
 
 box.settings-layout-canvas {
@@ -3466,4 +3849,81 @@ box.launcher-card.control-center-shell.shell-starfield-glass,
 box.ai-prompt-card.shell-starfield-glass {
     background-image: none;
     background-color: alpha(@shell_surface_bg_elevated, 0.55);
+}
+
+/* ==========================================================================
+   Steam games panel (right screen edge)
+   ========================================================================== */
+
+window#shell-steam-games {
+    background-color: transparent;
+}
+
+/* GtkEventBox has no "eventbox" CSS node name in GTK3; match by class only. */
+.steam-backdrop {
+    background-color: alpha(@shell_backdrop, 0.55);
+}
+
+box.launcher-card.steam-panel {
+    padding: 18px 16px 12px 16px;
+    border-right-width: 0;
+}
+
+label.steam-panel-title {
+    color: @shell_text_primary;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+label.steam-panel-summary {
+    color: @shell_text_secondary;
+    font-size: 12px;
+}
+
+flowbox.steam-grid flowboxchild,
+flowbox.steam-grid flowboxchild:selected,
+flowbox.steam-grid flowboxchild:hover {
+    padding: 0;
+    background-color: transparent;
+    outline: none;
+}
+
+.steam-card {
+    border-radius: 10px;
+    border: 1px solid transparent;
+}
+
+box.steam-card-body {
+    padding: 6px;
+}
+
+flowboxchild:hover .steam-card {
+    background-color: @shell_hover_bg_faint;
+}
+
+flowboxchild:selected .steam-card {
+    background-color: @shell_accent_soft;
+    border-color: alpha(@shell_accent, 0.55);
+}
+
+box.steam-card-placeholder {
+    background-color: alpha(@shell_surface_bg_elevated, 0.85);
+    border: 1px solid @shell_border_subtle;
+}
+
+label.steam-card-initials {
+    color: @shell_text_muted;
+    font-size: 30px;
+    font-weight: 700;
+}
+
+spinner.steam-card-spinner {
+    color: @shell_accent;
+    min-width: 24px;
+    min-height: 24px;
+}
+
+label.steam-card-name {
+    color: @shell_text_primary;
+    font-size: 12px;
 }

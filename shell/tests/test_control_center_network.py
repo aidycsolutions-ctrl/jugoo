@@ -547,14 +547,16 @@ def test_network_panel_popup_uses_network_view() -> None:
     if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         return
 
+    from shell.servicios.bluetooth.bluetooth import BluetoothService
     from shell.widgets.centro_control.popup import ControlCenterPopup
 
     shell = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
     service = NetworkService(EventBus())
+    bluetooth = BluetoothService(EventBus())
     anchor = Gtk.Button(label="Ethernet")
     shell.add(anchor)
 
-    popup = ControlCenterPopup(shell, service, view=ControlCenterView.NETWORK)
+    popup = ControlCenterPopup(shell, service, bluetooth, view=ControlCenterView.NETWORK)
     assert popup.view is ControlCenterView.NETWORK
     assert popup.get_title() == TITLE_NETWORK_PANEL
     assert popup.get_name() == "shell-network-panel"
@@ -573,14 +575,16 @@ def test_full_control_center_popup_uses_full_view() -> None:
     if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         return
 
+    from shell.servicios.bluetooth.bluetooth import BluetoothService
     from shell.widgets.centro_control.popup import ControlCenterPopup
 
     shell = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
     service = NetworkService(EventBus())
+    bluetooth = BluetoothService(EventBus())
     anchor = Gtk.Button(label="Power")
     shell.add(anchor)
 
-    popup = ControlCenterPopup(shell, service, view=ControlCenterView.FULL)
+    popup = ControlCenterPopup(shell, service, bluetooth, view=ControlCenterView.FULL)
     assert popup.view is ControlCenterView.FULL
     assert popup.get_title() == TITLE_CONTROL_CENTER
     assert popup.get_name() == "shell-control-center"
@@ -598,7 +602,7 @@ def test_full_control_center_popup_uses_full_view() -> None:
 def _make_controller_stub(*, network_visible: bool = False, full_visible: bool = False):
     from shell.controllers.control_center import ControlCenterController
 
-    opened = {"network": False, "full": False}
+    opened = {"network": False, "full": False, "bluetooth": False}
 
     class Widget:
         def get_anchor_button(self):
@@ -610,6 +614,7 @@ def _make_controller_stub(*, network_visible: bool = False, full_visible: bool =
         "uninstall": lambda *args, **kwargs: None,
     })()
     controller._ethernet_widget = Widget()
+    controller._bluetooth_widget = Widget()
     controller._power_widget = type("Power", (), {
         "close_menu": lambda *_args, **_kwargs: None,
         "get_anchor_button": Widget().get_anchor_button,
@@ -626,6 +631,14 @@ def _make_controller_stub(*, network_visible: bool = False, full_visible: bool =
             "close_popup": lambda: None,
         })(),
     })()
+    controller._bluetooth_panel = type("PopupHandle", (), {
+        "is_visible": lambda self: False,
+        "maybe": None,
+        "get": lambda self: type("Popup", (), {
+            "open_for": lambda *_args: opened.__setitem__("bluetooth", True),
+            "close_popup": lambda: None,
+        })(),
+    })()
     controller._full_center = type("PopupHandle", (), {
         "is_visible": lambda self: full_visible,
         "maybe": None,
@@ -635,11 +648,6 @@ def _make_controller_stub(*, network_visible: bool = False, full_visible: bool =
         })(),
     })()
     controller._phone_widget = None
-    controller._bluetooth_widget = None
-    controller._bluetooth_panel = type("PopupHandle", (), {
-        "is_visible": lambda self: False,
-        "maybe": None,
-    })()
     controller._phone_panel = type("PopupHandle", (), {
         "is_visible": lambda self: False,
         "maybe": None,
@@ -647,9 +655,13 @@ def _make_controller_stub(*, network_visible: bool = False, full_visible: bool =
     for name in (
         "close_popup",
         "toggle_network_panel",
+        "_toggle_qt_panel",
+        "toggle_power_panel",
+        "toggle_bluetooth_panel",
         "toggle_full_control_center",
         "_open_panel",
         "_handle_network_panel_requested",
+        "_handle_bluetooth_panel_requested",
         "_handle_full_control_center_requested",
     ):
         setattr(controller, name, getattr(ControlCenterController, name).__get__(controller))
@@ -657,10 +669,28 @@ def _make_controller_stub(*, network_visible: bool = False, full_visible: bool =
 
 
 def test_ethernet_click_opens_network_panel_only() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+    from shell.window_identity import AnchorButtonGeometry
+
     controller, opened = _make_controller_stub()
+    qt = SimpleNamespace(current_view="search", is_visible=False, hide=Mock(), toggle=Mock())
+    shell = SimpleNamespace(qt_center=qt, ai_prompt_controller=Mock(), pickers_controller=Mock(),
+                            steam_controller=Mock(), applications_controller=Mock())
+    controller._shell_window = shell
+    with patch("shell.window_identity.anchor_button_geometry", return_value=AnchorButtonGeometry(100, 0, 26, 49, 113, 49)):
+        controller._handle_network_panel_requested()
+    qt.toggle.assert_called_once_with(view="network", anchor=dict(x=100, y=0, width=26, height=49))
+    assert not opened["full"] and not opened["network"]  # No GTK panel is created.
+    qt.current_view = "network"
+    qt.is_visible = True
     controller._handle_network_panel_requested()
-    assert opened["network"] is True
-    assert opened["full"] is False
+    qt.hide.assert_called_once()
+    qt.is_visible = False
+    with patch("shell.window_identity.anchor_button_geometry", return_value=AnchorButtonGeometry(130, 0, 26, 49, 143, 49)):
+        controller._handle_bluetooth_panel_requested()
+    qt.toggle.assert_called_with(view="bluetooth", anchor=dict(x=130, y=0, width=26, height=49))
+    assert not opened["bluetooth"]
 
 
 def test_power_right_click_event_opens_full_control_center() -> None:
@@ -711,7 +741,7 @@ def test_bluetooth_popup_uses_bluetooth_view() -> None:
     if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         return
 
-    from shell.servicios.bluetooth.service import BluetoothService
+    from shell.servicios.bluetooth.bluetooth import BluetoothService
     from shell.widgets.centro_control.popup import ControlCenterPopup
 
     shell = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
@@ -745,7 +775,7 @@ def test_full_control_center_shows_bluetooth_and_phone_together() -> None:
     if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
         return
 
-    from shell.servicios.bluetooth.service import BluetoothService
+    from shell.servicios.bluetooth.bluetooth import BluetoothService
     from shell.servicios.movil.kdeconnect import PhoneService
     from shell.widgets.centro_control.popup import ControlCenterPopup
 

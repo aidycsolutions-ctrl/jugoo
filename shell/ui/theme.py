@@ -52,6 +52,7 @@ class ThemeColors:
 class ThemeEffects:
     blur: int
     opacity: float
+    background: str = "space"
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,22 @@ _active_theme: Theme | None = None
 def active_theme() -> Theme | None:
     """Return the currently applied theme for non-widget animation helpers."""
     return _active_theme
+
+
+def _with_user_animation_gate(theme: Theme) -> Theme:
+    """Honor SHELL_ANIMATIONS_ENABLED without rewriting theme.toml."""
+    from .. import config as shell_config
+
+    if shell_config.SHELL_ANIMATIONS_ENABLED or not theme.animation.enabled:
+        return theme
+    return Theme(
+        key=theme.key,
+        name=theme.name,
+        colors=theme.colors,
+        effects=theme.effects,
+        shape=theme.shape,
+        animation=ThemeAnimation(enabled=False, duration=theme.animation.duration),
+    )
 
 
 def color_to_rgb(color: str) -> tuple[float, float, float]:
@@ -124,6 +141,12 @@ def load_theme(path: Path, *, key: str | None = None) -> Theme:
 
     blur = _integer(effects, "blur", minimum=0, maximum=64)
     opacity = _number(effects, "opacity", minimum=0.2, maximum=1.0)
+    background = effects.get("background", "space")
+    if not isinstance(background, str) or not background.strip():
+        raise ValueError("effects.background must be a non-empty string")
+    background_name = background.strip().lower()
+    if background_name not in {"space", "matrix"}:
+        raise ValueError("effects.background must be 'space' or 'matrix'")
     radius = _integer(shape, "radius", minimum=0, maximum=48)
     duration = _integer(animation, "duration", minimum=0, maximum=5000)
     enabled = animation.get("enabled")
@@ -138,7 +161,7 @@ def load_theme(path: Path, *, key: str | None = None) -> Theme:
         key=key or path.stem,
         name=name.strip(),
         colors=ThemeColors(**color_values),
-        effects=ThemeEffects(blur=blur, opacity=opacity),
+        effects=ThemeEffects(blur=blur, opacity=opacity, background=background_name),
         shape=ThemeShape(radius=radius),
         animation=ThemeAnimation(enabled=enabled, duration=duration),
     )
@@ -401,6 +424,41 @@ class ThemeManager:
             return False
         try:
             theme = load_theme(path, key=self._active_name)
+        except (OSError, UnicodeError, ValueError) as error:
+            print(f"Jugoo theme: reload rejected: {error}")
+            return False
+        if not self._present_theme(theme, export_hypr=True):
+            return False
+        print(f"Jugoo theme: applied {theme.name}")
+        return True
+
+    def apply_runtime_colors(self, colors: ThemeColors) -> bool:
+        """Overlay a palette on the loaded theme.
+
+        Swaps the CSS provider and emits ``THEME_CHANGED``. Does not write the
+        TOML, does not touch the file monitor, and does not reload Hyprland.
+        """
+        if self._theme is None:
+            return False
+        try:
+            checked = _validated_theme_colors(colors)
+        except ValueError:
+            return False
+        current = self._theme
+        return self._present_theme(
+            Theme(
+                key=current.key,
+                name=current.name,
+                colors=checked,
+                effects=current.effects,
+                shape=current.shape,
+                animation=current.animation,
+            ),
+            export_hypr=False,
+        )
+
+    def _present_theme(self, theme: Theme, *, export_hypr: bool) -> bool:
+        try:
             structural_css = self._structural_css_path.read_text(encoding="utf-8")
             css = compile_gtk_css(
                 theme,
@@ -427,13 +485,18 @@ class ThemeManager:
             Gtk.StyleContext.remove_provider_for_screen(screen, previous_provider)
 
         global _active_theme
+        theme = _with_user_animation_gate(theme)
         self._theme = theme
         _active_theme = theme
         Gtk.StyleContext.reset_widgets(screen)
-        self._export_hyprland(theme)
+        if export_hypr:
+            self._export_hyprland(theme)
         self._event_bus.emit(THEME_CHANGED, theme)
-        print(f"Jugoo theme: applied {theme.name}")
         return True
+
+    def refresh_animation_gate(self) -> bool:
+        """Re-apply the active theme so SHELL_ANIMATIONS_ENABLED takes effect live."""
+        return self.reload_current()
 
     def _apply_gtk_font_name(self, family: str) -> None:
         """Sync Gtk.Settings so widgets without explicit CSS pick up the family."""
@@ -488,6 +551,16 @@ class ThemeManager:
             self._reload_hyprland()
         except (OSError, subprocess.SubprocessError) as error:
             print(f"Jugoo theme: Hyprland export skipped: {error}")
+
+
+def _validated_theme_colors(colors: ThemeColors) -> ThemeColors:
+    values: dict[str, str] = {}
+    for name in ThemeColors.__dataclass_fields__:
+        value = getattr(colors, name)
+        if not isinstance(value, str) or not _HEX_COLOR.fullmatch(value):
+            raise ValueError(f"colors.{name} must be a #RRGGBB color")
+        values[name] = value.upper()
+    return ThemeColors(**values)
 
 
 def _section(payload: dict, name: str) -> dict:

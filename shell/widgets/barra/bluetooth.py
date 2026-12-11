@@ -12,13 +12,13 @@ from gi.repository import Gdk, GLib, Gtk
 from ...config import NETWORK_ICON_SIZE
 from ...eventbus import EventBus
 from ...models import BluetoothSnapshot
-from ...servicios.bluetooth.service import (
+from ...servicios.bluetooth.bluetooth import (
     BLUETOOTH_CHANGED,
     BLUETOOTH_CLICKED,
     BluetoothService,
-    bluetooth_bar_icon_name,
-    bluetooth_bar_tooltip,
-    bluetooth_bar_visual_state,
+    bluetooth_icon_name,
+    bluetooth_visual_state,
+    build_bluetooth_tooltip,
 )
 from ...ui import ShellModule
 
@@ -36,6 +36,9 @@ class BluetoothWidget(ShellModule):
         self._event_bus = event_bus
         self._service = bluetooth_service
         self._snapshot = bluetooth_service.snapshot
+        self._pulse_source_id = 0
+        self._pulse_opacity = 1.0
+        self._pulse_dir = -1
         self._visual_state = ""
 
         self._button = Gtk.Button(relief=Gtk.ReliefStyle.NONE)
@@ -59,6 +62,7 @@ class BluetoothWidget(ShellModule):
         return self._button
 
     def _on_destroy(self, *_args) -> None:
+        self._stop_pulse()
         self._event_bus.unsubscribe(BLUETOOTH_CHANGED, self._on_bluetooth_changed)
 
     def _on_bluetooth_changed(self, snapshot: BluetoothSnapshot) -> None:
@@ -66,32 +70,57 @@ class BluetoothWidget(ShellModule):
 
     def _apply_snapshot(self, snapshot: BluetoothSnapshot) -> bool:
         self._snapshot = snapshot
-        self._icon.set_from_icon_name(bluetooth_bar_icon_name(snapshot), Gtk.IconSize.MENU)
+        self._icon.set_from_icon_name(bluetooth_icon_name(snapshot), Gtk.IconSize.MENU)
         self._icon.set_pixel_size(NETWORK_ICON_SIZE)
-        self._button.set_tooltip_text(bluetooth_bar_tooltip(snapshot))
-        self._apply_visual_state(bluetooth_bar_visual_state(snapshot))
+        self._button.set_tooltip_text(build_bluetooth_tooltip(snapshot))
+        self._apply_visual_state(bluetooth_visual_state(snapshot))
         self.show_all()
         return False
 
-    def _apply_visual_state(self, state: str) -> None:
+    def _apply_visual_state(self, state: str | None) -> None:
         next_state = state or ""
-        if next_state == self._visual_state:
-            return
-        for widget in (self._button, self._icon):
-            style = widget.get_style_context()
+        style = self._button.get_style_context()
+        if next_state != self._visual_state:
             if self._visual_state:
                 style.remove_class(f"bluetooth-state-{self._visual_state}")
             if next_state:
                 style.add_class(f"bluetooth-state-{next_state}")
-        self._visual_state = next_state
+            self._visual_state = next_state
+        if next_state == "discovering":
+            self._start_pulse()
+        else:
+            self._stop_pulse()
+
+    def _start_pulse(self) -> None:
+        if self._pulse_source_id:
+            return
+        self._pulse_opacity = 1.0
+        self._pulse_dir = -1
+        self._pulse_source_id = GLib.timeout_add(70, self._pulse_tick)
+
+    def _stop_pulse(self) -> None:
+        if self._pulse_source_id:
+            GLib.source_remove(self._pulse_source_id)
+            self._pulse_source_id = 0
+        self._pulse_opacity = 1.0
+        self._icon.set_opacity(1.0)
+
+    def _pulse_tick(self) -> bool:
+        self._pulse_opacity += 0.08 * self._pulse_dir
+        if self._pulse_opacity <= 0.42:
+            self._pulse_opacity = 0.42
+            self._pulse_dir = 1
+        elif self._pulse_opacity >= 1.0:
+            self._pulse_opacity = 1.0
+            self._pulse_dir = -1
+        self._icon.set_opacity(self._pulse_opacity)
+        return True
 
     def _on_button_press(self, _widget: Gtk.Widget, event: Gdk.EventButton) -> bool:
         if event.button == 1:
             self._event_bus.emit(BLUETOOTH_CLICKED, self._snapshot)
             return True
         if event.button == 3:
-            # Right click toggles power like Ethernet toggles link.
-            if self._snapshot.available:
-                self._service.set_powered(not self._snapshot.powered)
+            self._service.toggle_powered()
             return True
         return False

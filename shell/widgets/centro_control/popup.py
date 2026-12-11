@@ -15,9 +15,11 @@ from ...config import (
 )
 from ...popup_handle import pointer_inside_widget, present_popup, hide_popup
 from ...popup_spawn import publish_popup_spawn
+from ...servicios.bluetooth.bluetooth import BluetoothService
 from ...servicios.red.network import NetworkService, wifi_scan_allowed
 from ...ui.starfield import install_starfield, resolve_event_bus
 from ...window_identity import (
+    TITLE_BLUETOOTH_PANEL,
     TITLE_CONTROL_CENTER,
     TITLE_NETWORK_PANEL,
     TITLE_PHONE_PANEL,
@@ -29,7 +31,6 @@ from ...window_identity import (
 )
 from ...servicios.movil.kdeconnect import PhoneService
 from ...servicios.movil.remoto.servidor import RemoteControlService
-from ...servicios.bluetooth.service import BluetoothService
 from .bluetooth_section import ControlCenterBluetoothSection
 from .network_section import ControlCenterNetworkSection
 from .phone_section import ControlCenterPhoneSection
@@ -37,33 +38,31 @@ from .placeholder_section import ControlCenterPlaceholderSection
 from .remote_section import ControlCenterRemoteSection
 from .views import ControlCenterView
 
-TITLE_BLUETOOTH_PANEL = "Bluetooth"
-
 _VIEW_WINDOW_NAMES = {
     ControlCenterView.FULL: "shell-control-center",
     ControlCenterView.NETWORK: "shell-network-panel",
+    ControlCenterView.BLUETOOTH: "shell-bluetooth-panel",
     ControlCenterView.AUDIO: "shell-audio-panel",
     ControlCenterView.MEDIA: "shell-media-panel",
     ControlCenterView.PHONE: "shell-phone-panel",
-    ControlCenterView.BLUETOOTH: "shell-bluetooth-panel",
 }
 
 _VIEW_TITLES = {
     ControlCenterView.FULL: TITLE_CONTROL_CENTER,
     ControlCenterView.NETWORK: TITLE_NETWORK_PANEL,
+    ControlCenterView.BLUETOOTH: TITLE_BLUETOOTH_PANEL,
     ControlCenterView.AUDIO: TITLE_CONTROL_CENTER,
     ControlCenterView.MEDIA: TITLE_CONTROL_CENTER,
     ControlCenterView.PHONE: TITLE_PHONE_PANEL,
-    ControlCenterView.BLUETOOTH: TITLE_BLUETOOTH_PANEL,
 }
 
 _VIEW_HEADINGS = {
     ControlCenterView.FULL: "Centro de control",
     ControlCenterView.NETWORK: "Red",
+    ControlCenterView.BLUETOOTH: "Bluetooth",
     ControlCenterView.AUDIO: "Audio",
     ControlCenterView.MEDIA: "Media",
     ControlCenterView.PHONE: "Teléfono",
-    ControlCenterView.BLUETOOTH: "Bluetooth",
 }
 
 
@@ -74,11 +73,11 @@ class ControlCenterPopup(Gtk.Window):
         self,
         shell_window: Gtk.Window,
         network_service: NetworkService,
+        bluetooth_service: BluetoothService,
         *,
         view: ControlCenterView = ControlCenterView.FULL,
         phone_service: PhoneService | None = None,
         remote_service: RemoteControlService | None = None,
-        bluetooth_service: BluetoothService | None = None,
     ) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
 
@@ -87,12 +86,13 @@ class ControlCenterPopup(Gtk.Window):
         self._phone_service = phone_service
         self._remote_service = remote_service
         self._remote_section: ControlCenterRemoteSection | None = None
+        self._bluetooth_service = bluetooth_service
         self._view = view
         self._anchor_button: Gtk.Widget | None = None
         self._fixed_popup_top: int | None = None
+        self._last_height = 0
         self._network_section: ControlCenterNetworkSection | None = None
         self._phone_section: ControlCenterPhoneSection | None = None
-        self._bluetooth_service = bluetooth_service
         self._bluetooth_section: ControlCenterBluetoothSection | None = None
 
         self.set_name(_VIEW_WINDOW_NAMES[view])
@@ -100,6 +100,7 @@ class ControlCenterPopup(Gtk.Window):
         configure_toplevel(self, title=_VIEW_TITLES[view])
         configure_interactive_popup(self)
         self.set_default_size(CONTROL_CENTER_POPUP_WIDTH, -1)
+        self.connect("size-allocate", self._on_size_allocate)
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         outer.get_style_context().add_class("control-center-popup-content")
@@ -107,7 +108,6 @@ class ControlCenterPopup(Gtk.Window):
             self,
             outer,
             resolve_event_bus(shell_window),
-            corner_radius=16.0,
         )
 
         header = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -150,17 +150,23 @@ class ControlCenterPopup(Gtk.Window):
             )
             body.pack_start(self._network_section, False, False, 0)
 
-        if bluetooth_service is not None and view in (
-            ControlCenterView.FULL,
-            ControlCenterView.NETWORK,
-            ControlCenterView.BLUETOOTH,
-        ):
+        if view in (ControlCenterView.FULL, ControlCenterView.BLUETOOTH):
             self._bluetooth_section = ControlCenterBluetoothSection(
+                bluetooth_service,
                 on_toggle_powered=bluetooth_service.set_powered,
-                on_request_discovery=bluetooth_service.request_discovery,
+                on_start_discovery=bluetooth_service.start_discovery,
+                on_stop_discovery=bluetooth_service.stop_discovery,
+                on_set_receiving=bluetooth_service.set_receiving,
                 on_connect=bluetooth_service.connect_device,
                 on_disconnect=bluetooth_service.disconnect_device,
-                on_forget=bluetooth_service.forget_device,
+                on_pair=bluetooth_service.pair_device,
+                on_remove=bluetooth_service.remove_device,
+                on_send_file=bluetooth_service.send_file,
+                on_cancel_transfer=bluetooth_service.cancel_transfer,
+                on_accept_incoming=bluetooth_service.accept_incoming_file,
+                on_reject_incoming=bluetooth_service.reject_incoming_file,
+                on_accept_pairing=lambda **kwargs: bluetooth_service.accept_pairing(**kwargs),
+                on_reject_pairing=bluetooth_service.reject_pairing,
             )
             body.pack_start(self._bluetooth_section, False, False, 0)
 
@@ -216,13 +222,8 @@ class ControlCenterPopup(Gtk.Window):
         self._fixed_popup_top = None
         if self._remote_section is not None and self._remote_service is not None:
             self._remote_service.refresh_address()
+        self._last_height = 0
         self.refresh()
-        if (
-            self._bluetooth_section is not None
-            and self._bluetooth_service is not None
-            and self._bluetooth_service.snapshot.powered
-        ):
-            self._bluetooth_service.request_discovery()
         if (
             self._network_section is not None
             and wifi_scan_allowed(self._service.snapshot)
@@ -240,6 +241,7 @@ class ControlCenterPopup(Gtk.Window):
     def close_popup(self) -> None:
         self._anchor_button = None
         self._fixed_popup_top = None
+        self._last_height = 0
         hide_popup(self)
 
     def pointer_is_inside(self) -> bool:
@@ -252,17 +254,33 @@ class ControlCenterPopup(Gtk.Window):
             self._phone_section.refresh(self._phone_service.snapshot)
         if self._remote_section is not None and self._remote_service is not None:
             self._remote_section.refresh(self._remote_service.snapshot)
-        if self._bluetooth_section is not None and self._bluetooth_service is not None:
+        if self._bluetooth_section is not None:
             self._bluetooth_section.refresh(self._bluetooth_service.snapshot)
+        # Height changes are caught by size-allocate; keep the top edge locked.
+        if self.get_visible():
+            self.queue_resize()
+
+    def _on_size_allocate(self, _widget: Gtk.Widget, allocation: Gtk.Allocation) -> None:
+        height = int(allocation.height)
+        if height <= 1 or height == self._last_height:
+            return
+        self._last_height = height
+        self._reposition()
+
+    def _reposition(self) -> None:
+        if self.get_visible() and self._anchor_button is not None:
+            schedule_popup_position(self._position_after_show)
 
     def _position_after_show(self) -> bool:
         if self._anchor_button is None:
             return False
-        self._fixed_popup_top = position_popup_below_anchor(
+        top = position_popup_below_anchor(
             self,
             self._anchor_button,
             title=_VIEW_TITLES[self._view],
             offset=CONTROL_CENTER_POPUP_OFFSET,
             fixed_top=self._fixed_popup_top,
         )
+        if self._fixed_popup_top is None and top is not None:
+            self._fixed_popup_top = top
         return False

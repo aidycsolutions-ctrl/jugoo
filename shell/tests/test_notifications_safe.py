@@ -18,7 +18,7 @@ from gi.repository import Gio, GLib, Gtk
 
 from shell.config import NOTIFICATIONS_MAX_VISIBLE_TOASTS
 from shell.eventbus import EventBus
-from shell.models import NotificationSnapshot
+from shell.models import ActiveWindow, NotificationSnapshot
 from shell.servicios.notificaciones.notification_hints import urgency_from_hints
 from shell.servicios.notificaciones.notification_app import notification_app_key
 from shell.servicios.notificaciones.notification_persistence import (
@@ -211,6 +211,71 @@ def test_toast_queue_does_not_duplicate_tracked_ids() -> None:
     queue.enqueue(1)
     assert queue.pending_count() == 0
     assert queue.visible_count() == 1
+
+
+def test_toast_queue_replace_pending_keeps_latest() -> None:
+    queue = ToastPresentationQueue(1)
+    queue.enqueue(1)
+    queue.promote()
+    assert queue.visible_ids == (1,)
+
+    dropped = queue.replace_pending_with(2)
+    assert dropped == ()
+    assert queue.pending_ids == (2,)
+
+    dropped = queue.replace_pending_with(3)
+    assert dropped == (2,)
+    assert queue.pending_ids == (3,)
+    assert queue.visible_ids == (1,)
+
+    queue.release(1)
+    promoted = queue.promote()
+    assert promoted == ((0, 3),)
+    assert queue.visible_ids == (3,)
+    assert queue.pending_count() == 0
+
+
+def test_format_whisper_chip_text_includes_body_snippet() -> None:
+    from shell.widgets.notificaciones.notification_text import format_whisper_chip_text
+
+    titled = NotificationSnapshot(
+        id=1,
+        app_name="WhatsApp",
+        app_icon="",
+        summary="Alice",
+        body="hola, ¿vienes?",
+        actions=(),
+        urgency=1,
+        timestamp=0.0,
+        expire_timeout_ms=5000,
+    )
+    assert format_whisper_chip_text(titled) == ("Alice", "hola, ¿vienes?")
+
+    body_has_summary = NotificationSnapshot(
+        id=2,
+        app_name="WhatsApp",
+        app_icon="",
+        summary="Alice",
+        body="Alice: hola",
+        actions=(),
+        urgency=1,
+        timestamp=0.0,
+        expire_timeout_ms=5000,
+    )
+    assert format_whisper_chip_text(body_has_summary) == ("WhatsApp", "Alice: hola")
+
+    no_body = NotificationSnapshot(
+        id=3,
+        app_name="App",
+        app_icon="",
+        summary="Solo título",
+        body="",
+        actions=(),
+        urgency=1,
+        timestamp=0.0,
+        expire_timeout_ms=5000,
+    )
+    assert format_whisper_chip_text(no_body) == ("Solo título", "")
 
 
 def test_service_expire_keeps_unread_count() -> None:
@@ -992,10 +1057,10 @@ def test_toast_manager_lifecycle() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         history_path = Path(tmpdir) / "notifications.json"
         service = NotificationService(EventBus(), history_path=history_path)
-        service.start()
 
-        shell_win = Gtk.Window()
-        btn = Gtk.Button()
+        from types import SimpleNamespace
+        shell_win = SimpleNamespace()
+        btn = None
         invoked: list[tuple[int, str]] = []
         read_ids: list[int] = []
 
@@ -1021,7 +1086,7 @@ def test_toast_manager_lifecycle() -> None:
         assert mgr.visible_count == 3
         assert mgr.pending_count == 1
         assert len(mgr._toasts) == 3
-        assert len(mgr._layer._box.get_children()) == 3
+        assert len(mgr._layer._cards) == 3
 
         # Dismiss toast 1
         mgr._toasts[s1.id].dismiss("click")
@@ -1029,7 +1094,7 @@ def test_toast_manager_lifecycle() -> None:
         assert mgr.visible_count == 3
         assert mgr.pending_count == 0
         assert s4.id in mgr._toasts
-        assert len(mgr._layer._box.get_children()) == 3
+        assert len(mgr._layer._cards) == 3
 
         # Updating an existing notification
         s2_updated = _add(service._store, summary="Toast 2 updated", replaces_id=s2.id)
@@ -1040,23 +1105,23 @@ def test_toast_manager_lifecycle() -> None:
         mgr.clear_presentations()
         assert mgr.visible_count == 0
         assert len(mgr._toasts) == 0
-        assert len(mgr._layer._box.get_children()) == 0
+        assert len(mgr._layer._cards) == 0
 
         mgr.destroy()
         service.close()
 
 
 def test_toast_manager_fullscreen_uses_whisper() -> None:
-    from shell.widgets.notificaciones.notification_toast import NotificationToast
-    from shell.widgets.notificaciones.notification_whisper import NotificationWhisper
+    from shell.qt.host.toasts import QtToast as NotificationToast
+    from shell.qt.host.toasts import QtWhisper as NotificationWhisper
 
     with tempfile.TemporaryDirectory() as tmpdir:
         history_path = Path(tmpdir) / "notifications.json"
         service = NotificationService(EventBus(), history_path=history_path)
-        service.start()
 
-        shell_win = Gtk.Window()
-        btn = Gtk.Button()
+        from types import SimpleNamespace
+        shell_win = SimpleNamespace()
+        btn = None
         mgr = NotificationToastManager(
             shell_win,
             service,
@@ -1074,27 +1139,46 @@ def test_toast_manager_fullscreen_uses_whisper() -> None:
 
         mgr.set_fullscreen(True)
         assert mgr.fullscreen is True
-        assert mgr.visible_count == 0
+        assert mgr.visible_count == 1
+        assert isinstance(mgr._toasts[normal.id], NotificationWhisper)
         assert mgr._layer.placement == "whisper"
+        mgr._toasts[normal.id].dismiss("timeout")
 
-        a = _add(service._store, summary="Whisper A")
-        b = _add(service._store, summary="Whisper B")
+        a = _add(service._store, summary="Whisper A", body="primer mensaje")
+        b = _add(service._store, summary="Whisper B", body="intermedio")
+        c = _add(service._store, summary="Whisper C", body="ultimo mensaje")
         mgr.enqueue(a)
         mgr.enqueue(b)
+        mgr.enqueue(c)
         assert mgr.visible_count == 1
-        assert mgr.pending_count == 1
+        assert mgr.pending_count == 2
+        assert mgr.pending_notification_ids == (b.id, c.id)
+        assert tuple(item.id for item in service.history_snapshots) == (
+            normal.id,
+            a.id,
+            b.id,
+            c.id,
+        )
         assert isinstance(mgr._toasts[a.id], NotificationWhisper)
         assert a.id in mgr._toasts
         assert b.id not in mgr._toasts
+        assert c.id not in mgr._toasts
 
         mgr._toasts[a.id].dismiss("timeout")
         assert a.id not in mgr._toasts
         assert b.id in mgr._toasts
+        assert c.id not in mgr._toasts
         assert isinstance(mgr._toasts[b.id], NotificationWhisper)
+        assert mgr._toasts[b.id].snapshot.body == "intermedio"
+        mgr._toasts[b.id].dismiss("timeout")
+        assert c.id in mgr._toasts
+        assert isinstance(mgr._toasts[c.id], NotificationWhisper)
+        assert mgr._toasts[c.id].snapshot.body == "ultimo mensaje"
 
         mgr.set_fullscreen(False)
         assert mgr.fullscreen is False
-        assert mgr.visible_count == 0
+        assert mgr.visible_count == 1
+        assert isinstance(mgr._toasts[c.id], NotificationToast)
         assert mgr._layer.placement == "bell"
 
         restored = _add(service._store, summary="Back to card")
@@ -1142,6 +1226,8 @@ if __name__ == "__main__":
     test_toast_queue_fifo_promotion_on_release()
     test_toast_queue_clear_drops_pending_without_losing_ids()
     test_toast_queue_does_not_duplicate_tracked_ids()
+    test_toast_queue_replace_pending_keeps_latest()
+    test_format_whisper_chip_text_includes_body_snippet()
     test_service_expire_keeps_unread_count()
     test_store_replace_by_id()
     test_store_mark_all_read()

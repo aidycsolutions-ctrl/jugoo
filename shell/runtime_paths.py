@@ -11,6 +11,7 @@ from .config import (
     CLIPBOARD_IMAGES_DIR,
     DESKTOP_ICONS_PATH,
     PINNED_APPS_PATH,
+    STEAM_PREFS_PATH,
     TASKS_PATH,
 )
 
@@ -40,6 +41,10 @@ def pinned_apps_path() -> Path:
     return xdg_data_dir() / PINNED_APPS_PATH
 
 
+def steam_prefs_path() -> Path:
+    return xdg_data_dir() / STEAM_PREFS_PATH
+
+
 def tasks_path() -> Path:
     return xdg_data_dir() / TASKS_PATH
 
@@ -61,6 +66,10 @@ def reminder_state_path() -> Path:
 
 def clipboard_history_path() -> Path:
     return xdg_data_dir() / CLIPBOARD_HISTORY_PATH
+
+
+def emoji_recents_path() -> Path:
+    return xdg_data_dir() / "emoji_recents.json"
 
 
 def clipboard_images_dir() -> Path:
@@ -99,6 +108,10 @@ def aidyc_session_path() -> Path:
 
 def notification_icons_dir() -> Path:
     return xdg_cache_dir() / "notification-icons"
+
+
+def steam_artwork_dir() -> Path:
+    return xdg_cache_dir() / "steam-artwork"
 
 
 def media_artwork_dir() -> Path:

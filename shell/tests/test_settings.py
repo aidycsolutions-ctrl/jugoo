@@ -47,11 +47,60 @@ class SettingsStoreTests(unittest.TestCase):
         self.assertIn("tema.active", settings_by_key())
         self.assertIn("escritorio.wallpaper_path", settings_by_key())
         self.assertIn("escritorio.wallpaper_fill", settings_by_key())
+        self.assertIn(CategoryId.PANTALLA_BLOQUEO, {item.category for item in catalog})
+        self.assertIn("pantalla.lock_timeout_min", settings_by_key())
         self.assertIn("notificaciones.grouping_mode", settings_by_key())
         self.assertIn("notificaciones.grouping_exceptions", settings_by_key())
         borders = settings_by_key()["apariencia.bordes"]
         self.assertEqual(borders.default, "curvos")
         self.assertEqual({item for item, _label in borders.choices}, {"curvos", "cuadrados"})
+
+    def test_notification_sound_settings_are_exposed_in_layer_menu(self) -> None:
+        catalog = build_settings_catalog()
+        by_key = settings_by_key(catalog)
+        sound_settings = {
+            item.key
+            for item in catalog
+            if item.category is CategoryId.NOTIFICACIONES and item.section == "Sonido"
+        }
+
+        self.assertEqual(
+            sound_settings,
+            {
+                "notificaciones.sound_enabled",
+                "notificaciones.sound_max_executions_per_window",
+                "notificaciones.sound_window_seconds",
+                "notificaciones.sound_block_duration_seconds",
+            },
+        )
+        self.assertEqual(
+            by_key["notificaciones.sound_max_executions_per_window"].minimum,
+            1,
+        )
+        self.assertEqual(by_key["notificaciones.sound_window_seconds"].unit, "s")
+        self.assertEqual(
+            by_key["notificaciones.sound_block_duration_seconds"].unit,
+            "s",
+        )
+
+    def test_color_preferences_round_trip(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "settings.json"
+            store = SettingsStore(path)
+            store.load()
+            self.assertEqual(store.get("color.mode"), "wallpaper")
+            self.assertEqual(store.get("color.chroma"), 85)
+            self.assertEqual(store.get("color.interval_s"), "2")
+            self.assertTrue(store.set("color.mode", "off"))
+            self.assertTrue(store.set("color.chroma", 40))
+            self.assertTrue(store.set("color.interval_s", "8"))
+            store.save()
+
+            reloaded = SettingsStore(path)
+            reloaded.load()
+            self.assertEqual(reloaded.get("color.mode"), "off")
+            self.assertEqual(reloaded.get("color.chroma"), 40)
+            self.assertEqual(reloaded.get("color.interval_s"), "8")
 
     def test_layout_defaults_include_settings_slot(self) -> None:
         ids = {slot.id for slot in DEFAULT_LAYOUT}

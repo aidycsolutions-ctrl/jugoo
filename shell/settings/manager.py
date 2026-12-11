@@ -43,6 +43,7 @@ class SettingsManager:
         font_setter: Callable[[str], bool] | None = None,
         font_choices: Callable[[], tuple[tuple[str, str], ...]] | None = None,
         corner_setter: Callable[[str], bool] | None = None,
+        animation_refresh: Callable[[], bool] | None = None,
     ) -> None:
         catalog = build_settings_catalog()
         # Inject default layout JSON so the key is never empty in a fresh store.
@@ -82,6 +83,10 @@ class SettingsManager:
         self._workspace_hover_setter: Callable[[int], None] | None = None
         self._desktop_icons = None
         self._desktop_icons_enabled_setter: Callable[[bool], None] | None = None
+        self._animation_refresh = animation_refresh
+        self._visualizer_sync: Callable[[], None] | None = None
+        self._keyboard_cat_sync: Callable[[], None] | None = None
+        self._color_restore: Callable[[], None] | None = None
         self._night = NightModeService(on_status=self._emit_night_status)
         self._wallpaper = WallpaperService(on_status=self._emit_wallpaper_status)
         self._schedule_source_id = 0
@@ -167,8 +172,23 @@ class SettingsManager:
     def set_volume_osd_delay_hook(self, callback: Callable[[int], None]) -> None:
         self._volume_osd_delay_setter = callback
 
-    def set_workspace_hover_hook(self, callback: Callable[[int], None]) -> None:
-        self._workspace_hover_setter = callback
+    def set_visualizer_sync_hook(self, callback: Callable[[], None]) -> None:
+        self._visualizer_sync = callback
+
+    def set_color_restore_hook(self, callback: Callable[[], None]) -> None:
+        self._color_restore = callback
+
+    def restore_color_theme(self) -> bool:
+        """Turn adaptive color off and reload the TOML. Already off reloads once."""
+        if self.get("color.mode") != "off":
+            return self.set("color.mode", "off")
+        if self._color_restore is not None:
+            self._color_restore()
+            return True
+        return False
+
+    def set_keyboard_cat_sync_hook(self, callback: Callable[[], None]) -> None:
+        self._keyboard_cat_sync = callback
 
     def register_hook(self, key: str, hook: ApplyHook) -> None:
         self._hooks[key] = hook
@@ -213,9 +233,18 @@ class SettingsManager:
         self._hooks["tema.active"] = self._apply_theme
         self._hooks["apariencia.ui_font"] = self._apply_ui_font
         self._hooks["apariencia.bordes"] = self._apply_borders
+        self._hooks["apariencia.animations_enabled"] = self._apply_animations
+        self._hooks["apariencia.starfield_enabled"] = self._apply_starfield
         self._hooks["popups.volume_osd_hide_ms"] = self._apply_volume_osd
-        self._hooks["comportamiento.workspace_hover_delay_ms"] = self._apply_workspace_hover
         self._hooks["widgets.workspace_accent_colors_json"] = self._apply_workspace_accents
+        self._hooks["barra.keyboard_cat_enabled"] = self._apply_keyboard_cat
+        self._hooks["multimedia.visualizer_enabled"] = self._apply_visualizer
+        self._hooks["multimedia.visualizer_style"] = self._apply_visualizer
+        self._hooks["ia.watcher_enabled"] = self._apply_task_watcher
+        self._hooks["pantalla.lock_timeout_min"] = self._apply_idle_timeouts
+        self._hooks["pantalla.suspend_timeout_min"] = self._apply_idle_timeouts
+        self._hooks["pantalla.lock_wallpaper_mode"] = self._apply_lock_wallpaper
+        self._hooks["pantalla.lock_wallpaper_path"] = self._apply_lock_wallpaper
 
     def _apply_all(self, *, initial: bool) -> None:
         for definition in self._store.catalog:
@@ -299,6 +328,68 @@ class SettingsManager:
 
         set_current_accent_colors(str(value or ""))
         self._event_bus.emit(WORKSPACE_ACCENTS_CHANGED, None)
+
+    def _apply_animations(
+        self, _manager: SettingsManager, _definition: SettingDef, _value: Any
+    ) -> None:
+        if self._animation_refresh is not None:
+            self._animation_refresh()
+
+    def _apply_starfield(
+        self, _manager: SettingsManager, _definition: SettingDef, _value: Any
+    ) -> None:
+        # Starfield hosts read STARFIELD_ENABLED on draw/tick; force a redraw pass.
+        if self._animation_refresh is not None:
+            self._animation_refresh()
+
+    def _apply_keyboard_cat(
+        self, _manager: SettingsManager, _definition: SettingDef, _value: Any
+    ) -> None:
+        if self._keyboard_cat_sync is not None:
+            self._keyboard_cat_sync()
+
+    def _apply_visualizer(
+        self, _manager: SettingsManager, _definition: SettingDef, _value: Any
+    ) -> None:
+        if self._visualizer_sync is not None:
+            self._visualizer_sync()
+
+    def _apply_task_watcher(
+        self, _manager: SettingsManager, _definition: SettingDef, value: Any
+    ) -> None:
+        from ..servicios.tareas.vigilancia.sesion import (
+            ensure_task_watcher_service,
+            stop_task_watcher_service,
+        )
+
+        if bool(value):
+            ensure_task_watcher_service()
+        else:
+            stop_task_watcher_service()
+
+    def _apply_idle_timeouts(
+        self, _manager: SettingsManager, _definition: SettingDef, _value: Any
+    ) -> None:
+        from ..servicios.energia.idle import apply_idle_timeouts, timeouts_from_settings
+
+        try:
+            apply_idle_timeouts(timeouts_from_settings(self.get))
+        except OSError as error:
+            print(f"Jugoo settings: hypridle apply failed: {error}", flush=True)
+
+    def _apply_lock_wallpaper(
+        self, _manager: SettingsManager, _definition: SettingDef, _value: Any
+    ) -> None:
+        from ..servicios.energia.lock_wallpaper import (
+            apply_lock_wallpaper_setting,
+            settings_for_lock,
+        )
+
+        mode, path = settings_for_lock(self.get)
+        try:
+            apply_lock_wallpaper_setting(mode, path)
+        except (OSError, ValueError) as error:
+            print(f"Jugoo settings: lock wallpaper apply failed: {error}", flush=True)
 
     def _apply_night_mode(self) -> NightModeStatus:
         return self._night.configure(

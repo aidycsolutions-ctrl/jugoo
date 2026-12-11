@@ -13,19 +13,24 @@
 
 - `present_popup()` y `hide_popup()` para fades de opacidad.
 - `PopupHandle` para creación lazy.
-- `PopupOutsideDismiss` para cierre al salir, clicks en la barra y cambios de ventana activa.
+- `PopupOutsideDismiss` cierra con click en la barra o con `gapplication action com.jugoo.Shell dismiss-popups-outside` (Hyprland bind al *press*, non-consuming). No cierra por foco ni al sacar el puntero.
 - `pointer_inside_widget()` para comprobar la posición real del puntero.
 
 ## Puertas (pickers centrados)
 
-Search (menú/launcher), Clipboard y Emoji comparten [`PickerOverlay`](../../shell/widgets/pickers/overlay.py). Se abren y cierran con animación tipo puerta desde el centro de la tarjeta:
+Search (menú/launcher), Clipboard y Emoji comparten [`PickerOverlay`](../../shell/widgets/pickers/overlay.py). La tarjeta hace un POP corto con escala y opacidad, con un pequeño rebote al abrir. El layout permanece fijo durante la animación; no se redimensiona ni se desplaza el contenido por frame.
 
-- Eje vertical (por defecto): menú y clipboard.
-- Eje horizontal: emoji (`door_axis="horizontal"`).
-
-La lógica vive en [`shell/ui/door.py`](../../shell/ui/door.py) (`DoorClip`).
+La lógica vive en [`shell/ui/door.py`](../../shell/ui/door.py) (`BubblePop`).
 
 Hyprland no debe animar estas layers (`layers` → `slide` las hace “caer” desde arriba). En `~/.config/hypr/config/windowrules.lua` hay `layer_rule` `jugoo-puertas-no-anim`.
+
+## Salida desde la barra
+
+Los popups anclados a un bloque de la barra son ventanas normales. Jugoo publica su sitio (centrado en el bloque si cabe, y por debajo de la barra) y Hyprland las coloca y anima la entrada y la salida (`jugoo_popup_place.lua`, `popin`). Las puertas centradas no entran aquí. Las notificaciones agrupadas salen en una carta aparte, detrás del popup, que nunca se mueve ni cambia de tamaño. Detalle en [10-Ventana-de-grupo-tipo-mazo](10-Ventana-de-grupo-tipo-mazo.md).
+
+- **Hover**: el popup y la carta forman una sola región, comprobada con la posición del cursor que da Hyprland. Los huecos entre tarjetas no la cortan; salir de ella devuelve la carta tras un margen corto.
+- **Foco**: la carta recibe el puntero (rueda incluida) pero no el foco de teclado (`no_follow_mouse`), así que el borde del popup no cambia al cruzar.
+- **Movimiento**: lo hace Hyprland con `windowsMove`; Jugoo envía una sola orden por salida o vuelta.
 
 ## Dónde localizar cada popup
 

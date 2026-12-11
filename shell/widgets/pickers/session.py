@@ -104,3 +104,53 @@ class PickerSession:
             self.move(*_HORIZONTAL[key])
             return ACTION_MOVED
         return ACTION_IGNORE
+
+
+def origin_in(widget: object, ancestor: object) -> tuple[int, int] | None:
+    """Position of ``widget`` inside ``ancestor`` (GTK widgets; no GI import).
+
+    ``translate_coordinates`` returns ``(x, y)`` or ``None``. Unpacking a
+    success flag from that pair used to abort the scroll callback.
+    """
+    translate = getattr(widget, "translate_coordinates", None)
+    if callable(translate):
+        translated = translate(ancestor, 0, 0)
+        if translated is not None:
+            return int(translated[0]), int(translated[1])
+    x = 0
+    y = 0
+    current: object | None = widget
+    while current is not None and current is not ancestor:
+        allocation = current.get_allocation()  # type: ignore[attr-defined]
+        x += int(allocation.x)
+        y += int(allocation.y)
+        current = current.get_parent()  # type: ignore[attr-defined]
+    if current is not ancestor:
+        return None
+    return x, y
+
+
+def scroll_to_reveal(
+    value: float,
+    page: float,
+    y: float,
+    height: float,
+    *,
+    margin: float = 4.0,
+) -> float:
+    """Return the vertical adjustment that keeps ``y``..``y + height`` on screen.
+
+    Mirrors ``Gtk.Adjustment.clamp_page``: if the range is taller than the page,
+    the top edge wins so the focused row stays anchored in view.
+    """
+    if page <= 0 or height <= 0:
+        return value
+    top = y - margin
+    bottom = y + height + margin
+    if value + page < bottom:
+        value = bottom - page
+    if value > top:
+        value = top
+    if value < 0:
+        return 0.0
+    return value

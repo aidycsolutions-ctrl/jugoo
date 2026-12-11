@@ -5,6 +5,15 @@ from __future__ import annotations
 
 # Theme catalog entry from ``themes/<name>.toml``.
 ACTIVE_THEME = "space"
+# Adaptive color. ``off`` paints the TOML. Anything else replaces the theme
+# colors in the shell and leaves night mode, SDDM and workspace accents alone.
+COLOR_MODE = "wallpaper"
+COLOR_MONITOR = ""
+COLOR_MANUAL = ""
+# 0 flattens a colored bar toward gray. 100 keeps the source tint.
+COLOR_CHROMA = 85
+# Seconds between captures after the picture changes. A still frame stretches it.
+COLOR_INTERVAL_S = "2"
 HYPRLAND_THEME_EXPORT_PATH = "~/.config/hypr/config/jugoo_theme_generated.lua"
 
 # Settings Center overlay (same layer-shell family as Search/Clipboard/Emoji).
@@ -46,11 +55,16 @@ BAR_RETRACT_POLL_MS = 32
 BAR_RETRACT_GAP_PX = 4
 BAR_RETRACT_ANIM_TICK_MS = 16
 
+# Optional shell chrome (safe to disable; core bar still works).
+SHELL_ANIMATIONS_ENABLED = True
+STARFIELD_ENABLED = True
+DISINTEGRATE_CLOSE_ENABLED = True
+KEYBOARD_CAT_ENABLED = True
+WORKSPACE_MINI_CAVA_ENABLED = True
+AUDIO_VISUALIZER_ENABLED = True
+
 # Screen-edge padding when clamping anchored popups.
 POPUP_EDGE_MARGIN = 8
-
-# Grace period before closing a popup after the pointer leaves it.
-POPUP_OUTSIDE_DISMISS_GRACE_MS = 500
 
 # Volume OSD auto-hide delay after the last default-sink volume/mute/output change.
 VOLUME_OSD_HIDE_DELAY_MS = 1200
@@ -65,15 +79,15 @@ WORKSPACE_BUTTON_SPACING = 4
 APPLICATION_ICON_SPACING = 6
 APPLICATION_ICON_SIZE = 18
 FOCUSED_APPLICATION_ICON_SIZE = 21
+WORKSPACE_MINI_CAVA_BARS = 7
+WORKSPACE_MINI_CAVA_FPS = 18
 ACTIVE_WINDOW_ICON_SIZE = 24
 ACTIVE_WINDOW_CONTENT_SPACING = 8
 # How long the cava volume % stays “punched” after a change (gamefeel).
 ACTIVE_WINDOW_VOLUME_FLASH_MS = 900
 # Stable pixel width for the active-window block (title length must not affect bar layout).
 ACTIVE_WINDOW_WIDTH = 280
-WORKSPACE_VISIBLE_ICON_LIMIT = 3
-WORKSPACE_HOVER_DELAY_MS = 200
-WORKSPACE_HOVER_GRACE_MS = 350
+WORKSPACE_VISIBLE_ICON_LIMIT = 4
 WORKSPACE_POPUP_OFFSET = 6
 AUDIO_POLL_INTERVAL_SEC = 0.5
 
@@ -130,12 +144,19 @@ TASK_WATCHER_COMPUTE_OVERHEAD_BYTES = 64 * 1024 * 1024
 TASK_WATCHER_QUIET_AFTER_INTERVALS = 2
 TASK_WATCHER_STALE_AFTER_INTERVALS = 3
 
-# System statistics module. Thermal thresholds live in shell/servicios/sistema/system.py.
+# System statistics module. Color steps and the GPU fan start are editable
+# from the Estadísticas settings page; the service reads these live.
 SYSTEM_STATS_UPDATE_INTERVAL = 1
 STATS_SECTION_SPACING = 12
 STATS_CPU_BAR_WIDTH = 52
 STATS_CPU_BAR_TEMP_MIN_C = 30.0
 STATS_CPU_BAR_TEMP_MAX_C = 95.0
+STATS_CPU_COLD_C = 50
+STATS_CPU_NORMAL_C = 75
+STATS_CPU_WARM_C = 85
+STATS_GPU_COLD_C = 49
+STATS_GPU_NORMAL_C = 72
+STATS_GPU_FAN_START_C = 50
 STATS_GPU_FAN_ICON_SIZE = 20
 
 # System tray module.
@@ -143,6 +164,7 @@ TRAY_ICON_SIZE = 16
 TRAY_ICON_PADDING = 4
 TRAY_SLOT_SIZE = TRAY_ICON_SIZE + (TRAY_ICON_PADDING * 2)
 TRAY_ITEM_SPACING = 4
+TRAY_STACKED = False
 
 # Network module (NetworkManager-backed service).
 NETWORK_ICON_SIZE = 16
@@ -186,11 +208,37 @@ NOTIFICATIONS_PAUSED_DEFAULT = False
 
 # Popup list.
 NOTIFICATION_POPUP_OFFSET = 10
-NOTIFICATION_POPUP_WIDTH = 440
+NOTIFICATION_POPUP_WIDTH = 360
 NOTIFICATION_POPUP_MAX_HEIGHT = 540
 NOTIFICATION_POPUP_ICON_SIZE = 20
 NOTIFICATION_POPUP_ROW_BODY_LINES = 4
-NOTIFICATION_POPUP_LIST_SPACING = 8
+NOTIFICATION_POPUP_LIST_SPACING = 6
+# Chrome maps first. Each block then slides in on its own; the next one waits
+# this long so a batch already in memory still stacks one by one. The row
+# duration is how long that block (and the window) takes to grow.
+NOTIFICATION_POPUP_REVEAL_STAGGER_MS = 120
+NOTIFICATION_POPUP_ROW_APPEAR_MS = 200
+
+# Grouped notifications as a card that slides out from behind the popup
+# (separate window that Hyprland slides with its windowsMove animation).
+# How long Hyprland's windowsMove takes (speed 5 in hypr/config/animations.lua
+# = 500 ms); the next group only loads after it.
+NOTIFICATIONS_DECK_DURATION_MS = 500
+NOTIFICATIONS_DECK_DIRECTION = "auto"  # auto | left | right
+NOTIFICATIONS_DECK_REDUCED_MOTION = False
+# Popup ∪ card form one hover region, read from Hyprland's pointer position
+# every NOTIFICATIONS_HOVER_POLL_MS while the popup is open. The card goes
+# back once the pointer has been out of it for NOTIFICATIONS_DECK_HOVER_GRACE_MS.
+NOTIFICATIONS_DECK_HOVER_GRACE_MS = 120
+# The pointer must rest this long on a parent before the card acts on it.
+NOTIFICATIONS_DECK_HOVER_INTENT_MS = 140
+NOTIFICATIONS_HOVER_POLL_MS = 40
+# Laying out a long list takes ~1 ms per row; past this the card says "y N más".
+NOTIFICATIONS_DECK_MAX_ROWS = 30
+# The card is the popup minus this inset per side, so at rest no edge shows.
+NOTIFICATION_DECK_INSET = 6
+# Width still tucked under the popup when the card is out.
+NOTIFICATION_DECK_OVERLAP = 18
 
 # Timeouts (milliseconds). 0 = persist until manually dismissed.
 NOTIFICATIONS_DEFAULT_TIMEOUT_MS = 5000
@@ -201,12 +249,14 @@ NOTIFICATIONS_CRITICAL_PERSIST = True
 NOTIFICATIONS_TOAST_ENABLED = True
 NOTIFICATIONS_MAX_VISIBLE_TOASTS = 3
 NOTIFICATIONS_TOAST_STACK_STEP = 88
-NOTIFICATIONS_TOAST_WIDTH = 400
-NOTIFICATIONS_TOAST_MAX_HEIGHT = 120
+NOTIFICATIONS_TOAST_WIDTH = 340
+NOTIFICATIONS_TOAST_MAX_HEIGHT = 96
 NOTIFICATIONS_TOAST_TIMEOUT_MS = 5000
+# No toast/sound when the sender has a window on the active workspace (critical still shows).
+NOTIFICATIONS_SUPPRESS_ON_ACTIVE_WORKSPACE = True
 
 # Fullscreen "whisper": own compact HUD chip (not a scaled-down toast).
-NOTIFICATIONS_WHISPER_WIDTH = 240
+NOTIFICATIONS_WHISPER_WIDTH = 300
 NOTIFICATIONS_WHISPER_MAX_HEIGHT = 34
 NOTIFICATIONS_WHISPER_ICON_SIZE = 14
 NOTIFICATIONS_WHISPER_MAX_VISIBLE = 1
@@ -228,11 +278,13 @@ ASSISTANT_SLIDE_PX = 10
 # "app" = todas las de una app juntas. EXCEPTIONS flips the default per app key.
 NOTIFICATIONS_GROUPING_MODE = "summary"
 NOTIFICATIONS_GROUPING_EXCEPTIONS = ""
-NOTIFICATION_GROUP_HOVER_DELAY_MS = 300
 
 # Sound (non-blocking; shell works without the file).
 NOTIFICATIONS_SOUND_ENABLED = True
 NOTIFICATIONS_SOUND_PATH = "assets/notification.ogg"
+NOTIFICATIONS_SOUND_MAX_EXECUTIONS_PER_WINDOW = 3
+NOTIFICATIONS_SOUND_WINDOW_SECONDS = 60
+NOTIFICATIONS_SOUND_BLOCK_DURATION_SECONDS = 60
 
 # Icon cache for image-data hints (outside the config tree).
 NOTIFICATIONS_ICON_CACHE_DIR = ".cache/waybar-shell/notification-icons"
@@ -272,6 +324,10 @@ PINNED_APPS_MAX = 10
 PINNED_APP_ICON_SIZE = 20
 PINNED_APP_SPACING = 2
 PINNED_OVERFLOW_OFFSET = 4
+# Cap overflow / dock-menu height so long pin lists scroll instead of growing forever.
+# Extras hugs content; this is only the scroll ceiling (~2–3 icon rows).
+PINNED_OVERFLOW_MAX_HEIGHT = 112
+PINNED_APP_MENU_MAX_HEIGHT = 340
 PINNED_APPS_PATH = "pinned-apps.json"
 
 # Desktop icons layer (GtkLayerShell BOTTOM; independent of wallpaper / dock).
@@ -288,6 +344,21 @@ LAUNCHER_WIDTH = 440
 LAUNCHER_MAX_HEIGHT = 520
 LAUNCHER_ROW_ICON_SIZE = 28
 LAUNCHER_LIST_SPACING = 2
+
+# Steam games catalog. Libraries come from Steam's libraryfolders.vdf; these
+# extra paths (separated by ";" or ":") only back it up when it misses one.
+STEAM_EXTRA_LIBRARY_PATHS = ""
+STEAM_PREFS_PATH = "steam-prefs.json"
+# Missing covers come from Steam's CDN by appid unless this is off (local only).
+STEAM_ARTWORK_DOWNLOAD_ENABLED = True
+STEAM_ARTWORK_DOWNLOAD_TIMEOUT_SEC = 8
+# Right-edge games panel (full height). Card covers keep Steam's 2:3 capsule ratio.
+STEAM_PANEL_WIDTH = 460
+# Minimum cover width: the grid fits as many columns as allow it, then widens covers to fill the row.
+STEAM_CARD_WIDTH = 112
+# Extra appids to hide (separated by ; , or spaces), added to those in steam-prefs.json.
+STEAM_IGNORED_APPIDS = ""
+STEAM_SHOW_IGNORED = False
 
 # Clipboard picker (Super+V). History is local-only and never logged.
 # Limits apply only to Jugoo persistence — never to the system clipboard.
@@ -311,6 +382,7 @@ CLIPBOARD_DETAIL_IMAGE_MAX = 520
 EMOJI_PICKER_COLUMNS = 9
 
 # Audio visualizer (PipeWire monitor sampling for the active-window block).
+AUDIO_VISUALIZER_STYLE = "cava"
 AUDIO_VISUALIZER_BAR_COUNT = 14
 AUDIO_VISUALIZER_FPS = 14
 AUDIO_VISUALIZER_INTERVAL_MS = 1000 // AUDIO_VISUALIZER_FPS

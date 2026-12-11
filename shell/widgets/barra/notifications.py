@@ -1,4 +1,4 @@
-"""Notifications button with unread badge and popup toggle."""
+"""Notifications button with unread badge; history popup lives in Qt."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import GLib, Gtk
 
 from ...config import (
     NOTIFICATION_ICON_SIZE,
@@ -17,20 +17,18 @@ from ...config import (
 )
 from ... import config as shell_config
 from ...eventbus import EventBus
-from ...identity import assets_dir
+from ...identity import APPLICATION_ID, assets_dir
 from ...models import (
     NOTIFICATION_KIND_ASSISTANT,
     ActiveWindow,
+    ApplicationsSnapshot,
+    AudioSnapshot,
     HyprlandSnapshot,
     NotificationSnapshot,
-)
-from ...popup_handle import (
-    PopupHandle,
-    PopupOutsideDismiss,
-    pointer_inside_widget,
-    pointer_inside_window,
+    normalize_desktop_id,
 )
 from ...servicios.aplicaciones.applications import APP_ACTIVATE_REQUESTED
+from ...servicios.audio.audio import AUDIO_CHANGED, AudioService, audio_output_icon_name
 from ...servicios.escritorio.hyprland import (
     ACTIVE_WINDOW_CHANGED,
     FULLSCREEN_CHANGED,
@@ -48,10 +46,12 @@ from ...servicios.notificaciones.notifications import (
 )
 from ...settings.manager import SETTINGS_CHANGED
 from ...ui import ShellModule
+from ...window_identity import anchor_button_geometry
 from ..notificaciones.assistant_presenter import AssistantPresenter
-from ..notificaciones.bell_icon import BellIcon
-from ..notificaciones.notification_activate import activate_notification_sender
-from ..notificaciones.notification_popup import NotificationPopup
+from ..notificaciones.notification_activate import (
+    activate_notification_sender,
+    sender_on_active_workspace,
+)
 from ..notificaciones.notification_toast_manager import NotificationToastManager
 
 
@@ -62,27 +62,33 @@ _GROUPING_SETTING_KEYS = frozenset(
     }
 )
 _REFRESH_COALESCE_MS = 40
+_URGENCY_CRITICAL = 2
+
 
 class NotificationsWidget(ShellModule):
-    """Bar button that opens the notification popup and shows unread count."""
+    """Bar button that opens the Qt notifications popup and shows unread count."""
 
     def __init__(
         self,
         event_bus: EventBus,
         notification_service: NotificationService,
         shell_window: Gtk.Window,
+        audio_service: AudioService,
     ) -> None:
         super().__init__("notifications-widget", spacing=0)
 
         self._event_bus = event_bus
         self._service = notification_service
         self._shell_window = shell_window
-        self._shell_press_bound = False
 
         self._overlay = Gtk.Overlay()
         self._button = Gtk.Button(relief=Gtk.ReliefStyle.NONE)
         self._button.get_style_context().add_class("notifications-button")
-        self._icon = BellIcon(NOTIFICATION_ICON_SIZE)
+        self._icon = Gtk.Image.new_from_icon_name(
+            audio_output_icon_name(audio_service.snapshot.system_volume),
+            Gtk.IconSize.MENU,
+        )
+        self._icon.set_pixel_size(NOTIFICATION_ICON_SIZE)
         self._button.add(self._icon)
         self._button.connect("clicked", self._on_button_clicked)
 
@@ -99,7 +105,6 @@ class NotificationsWidget(ShellModule):
         self._overlay.add_overlay(self._badge)
         self.pack_start(self._overlay, False, False, 0)
 
-        self._popup = PopupHandle(self._create_popup)
         self._toast_manager = NotificationToastManager(
             shell_window,
             notification_service,
@@ -113,9 +118,6 @@ class NotificationsWidget(ShellModule):
             notification_service,
             on_mark_read=self._mark_read,
         )
-        self._outside_click = PopupOutsideDismiss()
-        self._group_window: Gtk.Window | None = None
-        self._group_ids: tuple[int, ...] = ()
         self._refresh_source_id = 0
         self._sound_path = assets_dir() / Path(NOTIFICATIONS_SOUND_PATH).name
 
@@ -124,34 +126,44 @@ class NotificationsWidget(ShellModule):
         self._event_bus.subscribe(NOTIFICATIONS_PAUSED_CHANGED, self._on_paused_changed)
         self._event_bus.subscribe(NOTIFICATIONS_SOUND_MUTE_CHANGED, self._on_sound_mute_changed)
         self._event_bus.subscribe(NOTIFICATIONS_BLOCKED_CHANGED, self._on_blocked_changed)
+        self._event_bus.subscribe(AUDIO_CHANGED, self._on_audio_changed)
         self._event_bus.subscribe(SETTINGS_CHANGED, self._on_settings_changed)
         self._event_bus.subscribe(FULLSCREEN_CHANGED, self._on_fullscreen_changed)
         self._event_bus.subscribe(ACTIVE_WINDOW_CHANGED, self._on_active_window_changed)
         self.connect("destroy", self._on_destroy)
         GLib.idle_add(self._sync_badge)
+        GLib.idle_add(self._apply_audio_snapshot, audio_service.snapshot)
         GLib.idle_add(self._sync_fullscreen_from_hyprland)
 
-    def _create_popup(self) -> NotificationPopup:
-        return NotificationPopup(
-            self._shell_window,
-            self._service,
-            on_mark_read=self._mark_read,
-            on_mark_all_read=self._mark_all_read,
-            on_dismiss=self._dismiss,
-            on_clear_all=self._clear_all,
-            on_invoke_action=self._invoke_action,
-            on_open_app=self._open_app,
-            on_open_group_window=self._open_group_window,
-            on_mark_group_read=self._mark_group_read,
-            on_dismiss_group=self._dismiss_group,
-            on_toggle_paused=self._toggle_paused,
-            on_toggle_app_sound_mute=self._toggle_app_sound_mute,
-            on_toggle_app_blocked=self._toggle_app_blocked,
-            on_reply=self._service.reply,
-        )
+    def _qt_center(self):
+        return getattr(self._shell_window, "qt_center", None)
+
+    def _notifications_open(self) -> bool:
+        qt = self._qt_center()
+        if qt is None or not qt.enabled:
+            return False
+        return bool(qt.is_visible and qt.current_view == "notifications")
+
+    def _anchor_payload(self) -> dict[str, int | str]:
+        geometry = anchor_button_geometry(self._button)
+        if geometry is None:
+            allocation = self._button.get_allocation()
+            return {
+                "x": int(allocation.x),
+                "y": int(allocation.y),
+                "width": int(allocation.width),
+                "height": int(allocation.height),
+                "monitor": "",
+            }
+        return {
+            "x": int(geometry.left),
+            "y": int(geometry.top),
+            "width": int(geometry.width),
+            "height": int(geometry.height),
+            "monitor": "",
+        }
 
     def _on_destroy(self, *_args) -> None:
-        self._icon.stop()
         if self._refresh_source_id:
             GLib.source_remove(self._refresh_source_id)
             self._refresh_source_id = 0
@@ -160,13 +172,26 @@ class NotificationsWidget(ShellModule):
         self._event_bus.unsubscribe(NOTIFICATIONS_PAUSED_CHANGED, self._on_paused_changed)
         self._event_bus.unsubscribe(NOTIFICATIONS_SOUND_MUTE_CHANGED, self._on_sound_mute_changed)
         self._event_bus.unsubscribe(NOTIFICATIONS_BLOCKED_CHANGED, self._on_blocked_changed)
+        self._event_bus.unsubscribe(AUDIO_CHANGED, self._on_audio_changed)
         self._event_bus.unsubscribe(SETTINGS_CHANGED, self._on_settings_changed)
         self._event_bus.unsubscribe(FULLSCREEN_CHANGED, self._on_fullscreen_changed)
         self._event_bus.unsubscribe(ACTIVE_WINDOW_CHANGED, self._on_active_window_changed)
         self.close_popup()
-        self._close_group_window()
         self._toast_manager.destroy()
         self._assistant.destroy()
+
+    def _on_audio_changed(self, snapshot: AudioSnapshot) -> None:
+        if isinstance(snapshot, AudioSnapshot):
+            GLib.idle_add(self._apply_audio_snapshot, snapshot)
+
+    def _apply_audio_snapshot(self, snapshot: AudioSnapshot) -> bool:
+        state = snapshot.system_volume
+        icon_name = audio_output_icon_name(state)
+        self._icon.set_from_icon_name(icon_name, Gtk.IconSize.MENU)
+        self._icon.set_pixel_size(NOTIFICATION_ICON_SIZE)
+        output_label = state.sink_description if state is not None else "sin detectar"
+        self._button.set_tooltip_text(f"Notificaciones · salida: {output_label}")
+        return False
 
     def _on_notifications_changed(self, _snapshots: object) -> None:
         if self._refresh_source_id:
@@ -183,17 +208,19 @@ class NotificationsWidget(ShellModule):
         GLib.idle_add(self._handle_paused_changed)
 
     def _on_sound_mute_changed(self, _apps: object) -> None:
-        GLib.idle_add(self._handle_sound_mute_changed)
+        return
 
     def _on_blocked_changed(self, _apps: object) -> None:
-        GLib.idle_add(self._handle_blocked_changed)
+        GLib.idle_add(self._sync_badge)
 
     def _on_settings_changed(self, payload: object) -> None:
         if not isinstance(payload, dict):
             return
-        if payload.get("key") not in _GROUPING_SETTING_KEYS:
+        key = payload.get("key")
+        if key == "notificaciones.sound_enabled":
             return
-        GLib.idle_add(self._handle_grouping_settings_changed)
+        if key in _GROUPING_SETTING_KEYS:
+            return
 
     def _on_fullscreen_changed(self, snapshot: object) -> None:
         if not isinstance(snapshot, HyprlandSnapshot):
@@ -219,38 +246,14 @@ class NotificationsWidget(ShellModule):
         self._toast_manager.set_fullscreen(active)
         return False
 
-    def _handle_grouping_settings_changed(self) -> bool:
-        popup = self._popup.maybe
-        if popup is not None and popup.get_visible():
-            popup.refresh()
-        self._close_group_window()
-        return False
-
-    def _handle_sound_mute_changed(self) -> bool:
-        popup = self._popup.maybe
-        if popup is not None and popup.get_visible():
-            popup.refresh()
-        return False
-
-    def _handle_blocked_changed(self) -> bool:
-        popup = self._popup.maybe
-        if popup is not None and popup.get_visible():
-            popup.refresh()
-        self._sync_badge()
-        return False
-
     def _handle_notifications_changed(self) -> bool:
         self._refresh_source_id = 0
         self._sync_badge()
-        popup = self._popup.maybe
-        if popup is not None and popup.get_visible():
-            popup.refresh()
         return False
 
     def _handle_notification_received(self, snapshot: NotificationSnapshot) -> bool:
         self._sync_badge()
-        if not self._service.paused:
-            self._animate_bell()
+        if not self._service.paused and not self._sender_in_view(snapshot):
             if shell_config.NOTIFICATIONS_SOUND_ENABLED and self._service.should_play_sound(snapshot):
                 play_notification_sound(self._sound_path, enabled=True)
             if snapshot.kind == NOTIFICATION_KIND_ASSISTANT:
@@ -262,11 +265,28 @@ class NotificationsWidget(ShellModule):
                 self._toast_manager.enqueue(snapshot)
         return False
 
+    def _sender_in_view(self, snapshot: NotificationSnapshot) -> bool:
+        """The sender already has a window on the active workspace: stay quiet."""
+        if not shell_config.NOTIFICATIONS_SUPPRESS_ON_ACTIVE_WORKSPACE:
+            return False
+        if snapshot.kind == NOTIFICATION_KIND_ASSISTANT:
+            return False
+        if snapshot.urgency >= _URGENCY_CRITICAL:
+            return False
+        if normalize_desktop_id(snapshot.desktop_entry or "") == APPLICATION_ID:
+            return False
+        applications = getattr(self._shell_window, "applications", None)
+        hyprland = getattr(self._shell_window, "hyprland", None)
+        return sender_on_active_workspace(
+            snapshot,
+            applications=(
+                applications.snapshot if applications is not None else ApplicationsSnapshot()
+            ),
+            hyprland=hyprland.snapshot if hyprland is not None else None,
+        )
+
     def _handle_paused_changed(self) -> bool:
         self._sync_button_paused_style()
-        popup = self._popup.maybe
-        if popup is not None and popup.get_visible():
-            popup.refresh()
         if self._service.paused:
             self._toast_manager.clear_presentations()
             self._assistant.clear()
@@ -289,83 +309,47 @@ class NotificationsWidget(ShellModule):
         else:
             style.remove_class("notifications-button-paused")
 
-    def _animate_bell(self) -> None:
-        self._icon.ring()
-
-    def _ensure_shell_press_handler(self) -> None:
-        if self._shell_press_bound:
-            return
-        self._shell_window.connect("button-press-event", self._on_shell_button_press)
-        self._shell_press_bound = True
-
     def _on_button_clicked(self, *_args) -> None:
-        if self._popup.is_visible():
+        qt = self._qt_center()
+        if qt is None or not qt.enabled:
+            return
+        if self._notifications_open():
             self.close_popup()
             return
 
         self._toast_manager.clear_presentations()
         self._assistant.clear()
-        self._ensure_shell_press_handler()
-        popup = self._popup.get()
-        popup.open_for(self._button)
-        extra_windows = ()
-        if self._group_window is not None:
-            extra_windows = (self._group_window,)
-        self._outside_click.install(
-            popup,
-            self._shell_window,
-            (self._button,),
-            self.close_popup,
-            self._event_bus,
-            extra_windows=extra_windows,
-        )
+        qt.toggle(view="notifications", anchor=self._anchor_payload())
 
     def toggle_popup(self) -> None:
         """External/CLI entry: same behavior as clicking the bell."""
         self._on_button_clicked()
 
     def close_popup(self) -> None:
-        self._outside_click.uninstall()
-        self._close_group_window()
-        popup = self._popup.maybe
-        if popup is not None:
-            popup.close_popup()
+        qt = self._qt_center()
+        if qt is not None and self._notifications_open():
+            qt.hide()
 
     def _mark_read(self, notification_id: int) -> None:
         self._service.mark_read(notification_id)
 
-    def _mark_group_read(self, snapshots: list[NotificationSnapshot]) -> None:
-        self._service.mark_read_many(snapshot.id for snapshot in snapshots)
-
-    def _mark_all_read(self) -> None:
-        self._service.mark_all_read()
-
-    def _dismiss(self, notification_id: int) -> None:
-        self._service.dismiss(notification_id)
-
-    def _dismiss_group(self, snapshots: list[NotificationSnapshot]) -> None:
-        self._service.dismiss_many(snapshot.id for snapshot in snapshots)
-
-    def _clear_all(self) -> None:
-        self._service.dismiss_all()
-
     def _invoke_action(self, notification_id: int, action_key: str) -> None:
         if action_key == INLINE_REPLY_ACTION:
-            # Toasts never take the keyboard; the reply entry lives in the popup.
-            if not self._popup.is_visible():
-                self._on_button_clicked()
-            popup = self._popup.maybe
-            if popup is not None:
-                popup.focus_reply(notification_id)
+            # TODO(AidyCOS): the Qt notifications view has no reply field yet
+            # (the GTK popup that had one was removed upstream). Open the panel.
+            if not self._notifications_open():
+                self.toggle_popup()
             return
         self._service.invoke_action(notification_id, action_key)
 
-    def _open_app(self, snapshot: NotificationSnapshot) -> None:
-        from ...models import ApplicationsSnapshot
+    def activate_notification(self, snapshot: NotificationSnapshot) -> None:
+        """Qt row activate callback after invoke/mark-read: focus the sender."""
+        self._open_app(snapshot)
 
+    def _open_app(self, snapshot: NotificationSnapshot) -> None:
+        # Phone (KDE Connect) notifications have no local window to focus.
         if snapshot.origin_device:
             return
-
         shell = self._shell_window
         applications = getattr(shell, "applications", None)
         hyprland = getattr(shell, "hyprland", None)
@@ -385,77 +369,6 @@ class NotificationsWidget(ShellModule):
             ),
         )
 
-    def _open_group_window(
-        self,
-        group_snapshots: list[NotificationSnapshot],
-        anchor: Gtk.Widget,
-        popup: Gtk.Window,
-    ) -> None:
-        from ..notificaciones.notification_group_window import NotificationGroupWindow
-
-        group_ids = tuple(snapshot.id for snapshot in group_snapshots)
-        if (
-            self._group_window is not None
-            and self._group_ids == group_ids
-            and self._group_window.get_visible()
-        ):
-            return
-
-        if self._group_window is not None:
-            self._group_window.hide_group()
-
-        window = NotificationGroupWindow(
-            self._shell_window,
-            self._service,
-            group_snapshots,
-            on_invoke_action=self._invoke_action,
-            on_dismiss=self._dismiss,
-            on_open_app=self._open_app,
-            on_close=self._close_group_window,
-            anchor=anchor,
-            popup_window=popup,
-            notifications_position=popup.position,
-        )
-        self._group_window = window
-        self._group_ids = group_ids
-        self._outside_click.set_extra_windows((window,))
-        window.present_group()
-
-    def _close_group_window(self) -> None:
-        window = self._group_window
-        self._group_window = None
-        self._group_ids = ()
-        if window is not None:
-            window.hide_group()
-        if self._outside_click._popup is not None:
-            self._outside_click.set_extra_windows(())
-
-    def _toggle_paused(self) -> None:
-        self._service.toggle_paused()
-
-    def _toggle_app_sound_mute(self, app_key: str) -> None:
-        self._service.toggle_app_sound_muted(app_key)
-
-    def _toggle_app_blocked(self, app_key: str) -> None:
-        will_block = not self._service.is_app_blocked(app_key)
-        self._service.toggle_app_blocked(app_key)
-        if will_block:
-            self._toast_manager.clear_for_app(app_key)
-
-    def _on_shell_button_press(self, _window: Gtk.Widget, event: Gdk.EventButton) -> bool:
-        if event.button not in (1, 3):
-            return False
-        if not self._popup.is_visible():
-            return False
-
-        popup = self._popup.maybe
-        if popup is None:
-            return False
-
-        if pointer_inside_widget(self._button) or popup.pointer_is_inside():
-            return False
-        if self._group_window is not None and pointer_inside_window(self._group_window):
-            return False
-
-        self.close_popup()
-        return False
+    def clear_toasts_for_app(self, app_key: str) -> None:
+        """Drop live toasts when an app is blocked from the Qt popup."""
+        self._toast_manager.clear_for_app(app_key)

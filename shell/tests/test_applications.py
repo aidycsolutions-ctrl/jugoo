@@ -12,15 +12,22 @@ from shell.models import (
     next_window_to_focus,
     normalize_desktop_id,
     pin_application,
+    promote_pinned_from_overflow,
     send_pinned_to_overflow,
     split_pinned_dock,
+    swap_pinned_applications,
     unpin_application,
     window_matches_application,
     windows_for_application,
 )
 from shell.eventbus import EventBus
 from shell.servicios.aplicaciones.applications import (
+    APP_IGNORE_TOGGLE_REQUESTED,
+    APP_PIN_PROMOTE_FROM_OVERFLOW_REQUESTED,
     APP_PIN_REORDER_REQUESTED,
+    APP_PIN_SWAP_REQUESTED,
+    APP_SHOW_HIDDEN_TOGGLE_REQUESTED,
+    APP_SHOW_IGNORED_TOGGLE_REQUESTED,
     APPLICATIONS_CHANGED,
     ApplicationsService,
 )
@@ -29,6 +36,7 @@ from shell.servicios.aplicaciones.desktop import (
     scan_desktop_applications,
     strip_exec_field_codes,
 )
+from shell.servicios.aplicaciones.inspection import inspect_application
 from shell.icons import application_directories
 from shell.servicios.aplicaciones.store import (
     load_application_prefs,
@@ -54,6 +62,123 @@ def test_pin_stops_at_ten() -> None:
     assert len(pinned) == 10
     assert pinned[-1] == "app-9"
     assert pin_application(pinned, "extra", limit=10) == pinned
+
+
+def test_launcher_menu_includes_ignore_toggle() -> None:
+    from shell.widgets.aplicaciones.launcher_helpers import build_launcher_menu_entries
+
+    app = DesktopApplication(id="firefox", name="Firefox", icon="firefox")
+    ignored_calls: list[str] = []
+
+    def entries(*, ignored: bool):
+        return build_launcher_menu_entries(
+            app,
+            favorite=False,
+            pinned=False,
+            ignored=ignored,
+            on_open=lambda _app_id: None,
+            on_new_instance=lambda _app_id: None,
+            on_favorite_toggle=lambda _app_id: None,
+            on_pin_toggle=lambda _app_id: None,
+            on_ignore_toggle=ignored_calls.append,
+            on_show_information=lambda _desktop_app: None,
+        )
+
+    visible_entries = entries(ignored=False)
+    visible_labels = [entry[0] for entry in visible_entries if isinstance(entry, tuple)]
+    ignore_action = next(entry[1] for entry in visible_entries if isinstance(entry, tuple) and entry[0] == "Ignorar aplicación")
+    ignore_action()
+    ignored_entries = entries(ignored=True)
+    ignored_labels = [entry[0] for entry in ignored_entries if isinstance(entry, tuple)]
+    unignore_action = next(entry[1] for entry in ignored_entries if isinstance(entry, tuple) and entry[0] == "No ignorar aplicación")
+    unignore_action()
+
+    assert "Ignorar aplicación" in visible_labels
+    assert "No ignorar aplicación" in ignored_labels
+    assert ignored_calls == ["firefox", "firefox"]
+
+
+def test_launcher_rebuild_keeps_selection_near_previous_position() -> None:
+    from shell.widgets.aplicaciones.launcher_helpers import rebuilt_selection_index
+
+    assert rebuilt_selection_index(("a", "b", "c"), ("a", "c"), "b") == 1
+    assert rebuilt_selection_index(("a", "b"), ("hidden", "a", "b"), "b") == 2
+    assert rebuilt_selection_index(("a", "b"), ("a",), "b") == 0
+    assert rebuilt_selection_index(("a",), (), "a") == -1
+
+
+def test_launcher_disambiguates_duplicate_application_names() -> None:
+    from shell.widgets.aplicaciones.launcher_helpers import (
+        duplicated_application_ids,
+        launcher_application_secondary_text,
+    )
+
+    applications = (
+        DesktopApplication(id="waydroid.calculator", name="Calculator", icon="app"),
+        DesktopApplication(id="org.gnome.Calculator", name=" calculator ", icon="app"),
+        DesktopApplication(id="org.gnome.Settings", name="Settings", icon="app"),
+    )
+    duplicate_ids = duplicated_application_ids(applications)
+
+    assert duplicate_ids == frozenset(
+        {"waydroid.calculator", "org.gnome.Calculator"}
+    )
+    assert launcher_application_secondary_text(
+        applications[0],
+        disambiguate=applications[0].id in duplicate_ids,
+    ) == "ID: waydroid.calculator"
+    assert launcher_application_secondary_text(
+        applications[2],
+        disambiguate=applications[2].id in duplicate_ids,
+    ) == ""
+
+
+def test_applications_service_ignore_recovery_survives_restart(tmp_path: Path) -> None:
+    desktop_dir = tmp_path / "applications"
+    desktop_dir.mkdir()
+    (desktop_dir / "firefox.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Firefox\nExec=firefox\nIcon=firefox\n",
+        encoding="utf-8",
+    )
+    (desktop_dir / "hidden.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=Hidden\nExec=hidden\nIcon=hidden\nHidden=true\n",
+        encoding="utf-8",
+    )
+    prefs_path = tmp_path / "application-prefs.json"
+
+    service = ApplicationsService(
+        EventBus(),
+        path=prefs_path,
+        directories=(desktop_dir,),
+        executor=lambda _command: None,
+    )
+    service.start()
+    assert service.snapshot.app_by_id("firefox") is not None
+    assert service.snapshot.app_by_id("hidden") is None
+    service._event_bus.emit(APP_IGNORE_TOGGLE_REQUESTED, "firefox")
+    assert service.snapshot.app_by_id("firefox") is None
+    assert load_application_prefs(prefs_path)[2] == ("firefox",)
+    service.close()
+
+    restarted = ApplicationsService(
+        EventBus(),
+        path=prefs_path,
+        directories=(desktop_dir,),
+        executor=lambda _command: None,
+    )
+    restarted.start()
+    assert restarted.snapshot.app_by_id("firefox") is None
+    assert restarted.snapshot.ignored_ids == ("firefox",)
+    restarted._event_bus.emit(APP_SHOW_IGNORED_TOGGLE_REQUESTED, True)
+    assert restarted.snapshot.include_ignored is True
+    assert restarted.snapshot.is_ignored("firefox")
+    assert restarted.snapshot.app_by_id("firefox") is not None
+    restarted._event_bus.emit(APP_IGNORE_TOGGLE_REQUESTED, "firefox")
+    assert not restarted.snapshot.is_ignored("firefox")
+    assert restarted.snapshot.app_by_id("firefox") is not None
+    restarted._event_bus.emit(APP_SHOW_HIDDEN_TOGGLE_REQUESTED, True)
+    assert restarted.snapshot.app_by_id("hidden") is not None
+    restarted.close()
 
 
 def test_pin_appends_and_ignores_duplicates() -> None:
@@ -156,6 +281,26 @@ def test_send_pinned_to_overflow_swaps_first_extra_into_the_bar() -> None:
     assert send_pinned_to_overflow(ids[:9], "app-3", 9) == ids[:9]
 
 
+def test_swap_pinned_applications_exchanges_bar_and_extras() -> None:
+    ids = ("steam", "discord", "code", "kate", "minecraft")
+    swapped = swap_pinned_applications(ids, "steam", "kate")
+    assert swapped == ("kate", "discord", "code", "steam", "minecraft")
+    assert swap_pinned_applications(ids, "steam", "steam") == ids
+    assert swap_pinned_applications(ids, "missing", "kate") == ids
+
+
+def test_promote_pinned_from_overflow_swaps_last_visible() -> None:
+    ids = tuple(f"app-{index}" for index in range(1, 12))
+    promoted = promote_pinned_from_overflow(ids, "app-11", 9)
+    visible, overflow, has_expand = split_pinned_dock(promoted, 9)
+    assert "app-11" in visible
+    assert visible[-1] == "app-11"
+    assert "app-9" in overflow
+    assert has_expand is True
+    assert promote_pinned_from_overflow(ids, "app-3", 9) == ids
+    assert promote_pinned_from_overflow(ids[:9], "app-3", 9) == ids[:9]
+
+
 def test_window_matching_uses_id_and_wm_class() -> None:
     dolphin = _app("org.kde.dolphin", "Dolphin", wm_class="dolphin")
     firefox = _app("firefox", "Firefox")
@@ -234,6 +379,83 @@ def test_scan_reads_flatpak_desktop_entry(tmp_path: Path) -> None:
     assert apps[0].exec_cmd == (
         "/usr/bin/flatpak run --command=zapzap --file-forwarding com.rtosta.zapzap"
     )
+    assert apps[0].desktop_exec.endswith("@@u %u @@")
+
+
+def test_application_inspection_uses_flatpak_desktop_evidence(tmp_path: Path) -> None:
+    desktop = tmp_path / "com.rtosta.zapzap.desktop"
+    app = DesktopApplication(
+        id="com.rtosta.zapzap",
+        name="ZapZap",
+        icon="zapzap",
+        exec_cmd="flatpak run com.rtosta.zapzap",
+        desktop_exec="flatpak run com.rtosta.zapzap @@u %u @@",
+        desktop_path=str(desktop),
+    )
+
+    def runner(command: tuple[str, ...] | list[str]) -> str | None:
+        if tuple(command) == ("flatpak", "info", "--show-location", "com.rtosta.zapzap"):
+            return "/var/lib/flatpak/app/com.rtosta.zapzap/current/active/files\n"
+        return None
+
+    details = inspect_application(app, runner=runner)
+
+    assert details.origin == "Flatpak"
+    assert details.package == "com.rtosta.zapzap"
+    assert ("Desktop Entry", str(desktop)) in details.locations
+    assert ("Instalación Flatpak", "/var/lib/flatpak/app/com.rtosta.zapzap/current/active/files") in details.locations
+    assert details.desktop_exec.endswith("%u @@")
+    assert details.launch_command == "flatpak run com.rtosta.zapzap"
+
+
+def test_application_inspection_uses_pacman_ownership_not_app_name(tmp_path: Path) -> None:
+    executable = tmp_path / "my-browser"
+    executable.write_text("#!/bin/sh\n", encoding="utf-8")
+    executable.chmod(0o755)
+    desktop = tmp_path / "browser.desktop"
+    app = DesktopApplication(
+        id="browser",
+        name="A name that is not a package name",
+        icon="browser",
+        exec_cmd=str(executable),
+        desktop_path=str(desktop),
+    )
+
+    def runner(command: tuple[str, ...] | list[str]) -> str | None:
+        if tuple(command) == ("pacman", "-Qo", str(executable)):
+            return f"{executable} is owned by real-package 1.2-1\n"
+        if tuple(command) == ("pacman", "-Qm", "real-package"):
+            return None
+        return None
+
+    details = inspect_application(app, runner=runner)
+
+    assert details.origin == "Pacman"
+    assert details.package == "real-package"
+    assert ("Ejecutable", str(executable)) in details.locations
+
+
+def test_application_inspection_distinguishes_appimage_and_desktop_only(tmp_path: Path) -> None:
+    appimage = tmp_path / "Example.AppImage"
+    appimage.write_text("binary", encoding="utf-8")
+    app = DesktopApplication(
+        id="example",
+        name="Example",
+        icon="example",
+        exec_cmd=str(appimage),
+        desktop_path=str(tmp_path / "example.desktop"),
+    )
+    details = inspect_application(app, runner=lambda _command: None)
+    assert details.origin == "AppImage"
+    assert ("AppImage", str(appimage.resolve())) in details.locations
+
+    desktop_only = DesktopApplication(
+        id="only-entry",
+        name="Only entry",
+        icon="app",
+        desktop_path=str(tmp_path / "only-entry.desktop"),
+    )
+    assert inspect_application(desktop_only, runner=lambda _command: None).origin == "Archivo .desktop"
 
 
 def test_read_desktop_application_skips_hidden(tmp_path: Path) -> None:
@@ -255,6 +477,35 @@ def test_read_desktop_application_skips_hidden(tmp_path: Path) -> None:
     assert read_desktop_application(hidden) is None
 
 
+def test_read_desktop_application_skips_malformed_entries(tmp_path: Path) -> None:
+    malformed = tmp_path / "malformed.desktop"
+    malformed.write_text(
+        "this is not a desktop entry\n[Desktop Entry\nName=Broken\n",
+        encoding="utf-8",
+    )
+
+    assert read_desktop_application(malformed) is None
+
+
+def test_scan_desktop_applications_can_include_hidden_entries(tmp_path: Path) -> None:
+    visible = tmp_path / "visible.desktop"
+    visible.write_text(
+        "[Desktop Entry]\nType=Application\nName=Visible\nExec=visible\nIcon=visible\n",
+        encoding="utf-8",
+    )
+    hidden = tmp_path / "hidden.desktop"
+    hidden.write_text(
+        "[Desktop Entry]\nType=Application\nName=Hidden\nExec=hidden\nIcon=hidden\nHidden=true\n",
+        encoding="utf-8",
+    )
+
+    apps = scan_desktop_applications((tmp_path,))
+    assert [item.id for item in apps] == ["visible"]
+
+    apps_with_hidden = scan_desktop_applications((tmp_path,), include_hidden=True)
+    assert [item.id for item in apps_with_hidden] == ["hidden", "visible"]
+
+
 def test_pinned_store_roundtrip_preserves_order(tmp_path: Path) -> None:
     path = tmp_path / "pinned-apps.json"
     save_pinned_ids(path, ("zen-browser", "org.kde.dolphin", "kitty"))
@@ -267,16 +518,18 @@ def test_pinned_store_roundtrip_preserves_order(tmp_path: Path) -> None:
 
 def test_application_prefs_keep_pins_and_favorites_independent(tmp_path: Path) -> None:
     path = tmp_path / "pinned-apps.json"
-    save_application_prefs(path, ("firefox", "kitty"), ("org.kde.dolphin", "firefox"))
+    save_application_prefs(path, ("firefox", "kitty"), ("org.kde.dolphin", "firefox"), ("hidden-tool",))
 
-    pinned, favorites = load_application_prefs(path)
+    pinned, favorites, ignored = load_application_prefs(path)
     assert pinned == ("firefox", "kitty")
     assert favorites == ("org.kde.dolphin", "firefox")
+    assert ignored == ("hidden-tool",)
 
     save_pinned_ids(path, ("kitty",))
-    pinned, favorites = load_application_prefs(path)
+    pinned, favorites, ignored = load_application_prefs(path)
     assert pinned == ("kitty",)
     assert favorites == ("org.kde.dolphin", "firefox")
+    assert ignored == ("hidden-tool",)
 
 
 def test_application_prefs_load_v1_without_favorites(tmp_path: Path) -> None:
@@ -285,14 +538,16 @@ def test_application_prefs_load_v1_without_favorites(tmp_path: Path) -> None:
         json.dumps({"version": 1, "pinned": ["firefox", "kitty.desktop"]}) + "\n",
         encoding="utf-8",
     )
-    pinned, favorites = load_application_prefs(path)
+    pinned, favorites, ignored = load_application_prefs(path)
     assert pinned == ("firefox", "kitty")
     assert favorites == ()
+    assert ignored == ()
 
     path.write_text(json.dumps(["zen-browser", "org.kde.dolphin"]) + "\n", encoding="utf-8")
-    pinned, favorites = load_application_prefs(path)
+    pinned, favorites, ignored = load_application_prefs(path)
     assert pinned == ("zen-browser", "org.kde.dolphin")
     assert favorites == ()
+    assert ignored == ()
 
 
 def test_new_instance_command_prefers_desktop_action() -> None:
@@ -397,7 +652,7 @@ def test_applications_service_pins_emits_and_launches(tmp_path: Path) -> None:
     service.favorite("firefox")
     assert service.snapshot.pinned_ids == ("kitty",)
     assert service.snapshot.favorite_ids == ("firefox",)
-    pinned, favorites = load_application_prefs(tmp_path / "pinned-apps.json")
+    pinned, favorites, _ignored = load_application_prefs(tmp_path / "pinned-apps.json")
     assert pinned == ("kitty",)
     assert favorites == ("firefox",)
 
@@ -406,6 +661,59 @@ def test_applications_service_pins_emits_and_launches(tmp_path: Path) -> None:
     assert launched
     assert any("--new-window" in part for part in launched[0])
 
+    service.close()
+
+
+def test_applications_service_swap_and_promote_events(tmp_path: Path) -> None:
+    desktop_dir = tmp_path / "applications"
+    desktop_dir.mkdir()
+    for app_id in ("steam", "discord", "code", "kate", "minecraft"):
+        (desktop_dir / f"{app_id}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName={app_id.title()}\nExec=true\nIcon={app_id}\n",
+            encoding="utf-8",
+        )
+    bus = EventBus()
+    service = ApplicationsService(
+        bus,
+        path=tmp_path / "pinned-apps.json",
+        directories=(desktop_dir,),
+        executor=lambda _command: None,
+    )
+    service.start()
+    for app_id in ("steam", "discord", "code", "kate", "minecraft"):
+        service.pin(app_id)
+    # Force kate/minecraft into extras with a tiny visible limit via direct model ops.
+    from shell.config import PINNED_APPS_VISIBLE_LIMIT
+
+    assert PINNED_APPS_VISIBLE_LIMIT >= 1
+    # With 5 pins and limit 9 they are all visible; swap still exchanges slots.
+    bus.emit(APP_PIN_SWAP_REQUESTED, {"left_id": "steam", "right_id": "kate"})
+    assert service.snapshot.pinned_ids[0] == "kate"
+    assert service.snapshot.pinned_ids[3] == "steam"
+
+    # Promote is a no-op when everything already fits on the bar.
+    before = service.snapshot.pinned_ids
+    bus.emit(APP_PIN_PROMOTE_FROM_OVERFLOW_REQUESTED, "minecraft")
+    assert service.snapshot.pinned_ids == before
+
+    # Pad past the visible limit, then promote the last extra into the last bar slot.
+    padding = []
+    for index in range(PINNED_APPS_VISIBLE_LIMIT):
+        app_id = f"pad-{index}"
+        padding.append(app_id)
+        (desktop_dir / f"{app_id}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName={app_id}\nExec=true\nIcon={app_id}\n",
+            encoding="utf-8",
+        )
+    service.refresh_catalog(force=True)
+    for app_id in padding:
+        service.pin(app_id)
+    assert len(service.snapshot.pinned_ids) > PINNED_APPS_VISIBLE_LIMIT
+    extra = service.snapshot.pinned_ids[-1]
+    last_visible = service.snapshot.pinned_ids[PINNED_APPS_VISIBLE_LIMIT - 1]
+    bus.emit(APP_PIN_PROMOTE_FROM_OVERFLOW_REQUESTED, extra)
+    assert service.snapshot.pinned_ids[PINNED_APPS_VISIBLE_LIMIT - 1] == extra
+    assert last_visible in service.snapshot.pinned_ids[PINNED_APPS_VISIBLE_LIMIT:]
     service.close()
 
 
@@ -426,4 +734,3 @@ def _run() -> None:
 
 if __name__ == "__main__":
     _run()
-

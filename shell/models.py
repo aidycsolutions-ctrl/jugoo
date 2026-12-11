@@ -18,6 +18,7 @@ class Window:
     application_name: str = ""
     icon: str = ""
     pid: int | None = None
+    is_game: bool = False
 
 
 @dataclass(frozen=True)
@@ -139,7 +140,7 @@ class SystemVolumeState:
 
     @property
     def percent(self) -> int:
-        return int(round(max(0.0, min(1.0, self.volume)) * 100))
+        return int(round(max(0.0, self.volume) * 100))
 
 
 @dataclass(frozen=True)
@@ -386,40 +387,6 @@ class RemoteControlSnapshot:
 
 
 @dataclass(frozen=True)
-class BluetoothDeviceSnapshot:
-    """One BlueZ device (paired, connected, or discovered)."""
-
-    path: str
-    address: str
-    name: str
-    alias: str = ""
-    icon: str = ""
-    paired: bool = False
-    connected: bool = False
-    trusted: bool = False
-    connecting: bool = False
-    battery_percent: int | None = None
-
-
-@dataclass(frozen=True)
-class BluetoothSnapshot:
-    """Adapter + device list for the Bluetooth control-center section."""
-
-    available: bool = False
-    powered: bool = False
-    discovering: bool = False
-    adapter_name: str = ""
-    adapter_address: str = ""
-    devices: tuple["BluetoothDeviceSnapshot", ...] = ()
-    status_message: str = ""
-    error_message: str = ""
-
-    @classmethod
-    def unavailable(cls, message: str = "Bluetooth no disponible") -> "BluetoothSnapshot":
-        return cls(available=False, status_message=message)
-
-
-@dataclass(frozen=True)
 class NetworkInterfaceSnapshot:
     """Immutable view of one network interface for bar modules and control center."""
 
@@ -463,9 +430,10 @@ class WifiCredentials:
 
 @dataclass(frozen=True)
 class HotspotClientSnapshot:
-    """One station associated with the local AP, as reported by NetworkManager."""
+    """One associated Wi-Fi station, with its IPv4 address when observed in ARP."""
 
     mac_address: str
+    ip_address: str = ""
 
 
 @dataclass(frozen=True)
@@ -496,6 +464,7 @@ class HotspotSnapshot:
     forwarding_enabled: bool = False
     ethernet_upstream: bool = False
     connected_clients: tuple[HotspotClientSnapshot, ...] = ()
+    clients_available: bool = False
     error_message: str = ""
     connection_path: str = ""
 
@@ -533,6 +502,102 @@ class NetworkSnapshot:
             wifi_connection_error="",
             hotspot=HotspotSnapshot.empty(),
         )
+
+
+@dataclass(frozen=True)
+class BluetoothDeviceSnapshot:
+    """One BlueZ Device1 entry exposed to bar and control center."""
+
+    address: str
+    name: str
+    path: str
+    paired: bool = False
+    connected: bool = False
+    trusted: bool = False
+    icon: str = ""
+    device_type: str = ""
+    battery_percent: int | None = None
+    can_send_files: bool = False
+
+
+@dataclass(frozen=True)
+class BluetoothPairingChallenge:
+    """Pending BlueZ Agent request the UI may accept or reject."""
+
+    kind: str
+    device_address: str
+    device_name: str
+    passkey: int | None = None
+    hint: str = ""
+
+
+@dataclass(frozen=True)
+class BluetoothIncomingFile:
+    """Pending OBEX Object Push that the UI may accept or reject."""
+
+    name: str
+    size: int | None = None
+    suggested_path: str = ""
+
+
+@dataclass(frozen=True)
+class BluetoothTransferSnapshot:
+    """Active or recent OBEX transfer progress."""
+
+    direction: str = ""
+    name: str = ""
+    status: str = ""
+    size: int | None = None
+    transferred: int = 0
+    device_address: str = ""
+    error_message: str = ""
+
+    @property
+    def active(self) -> bool:
+        return self.status in {"queued", "active", "suspended"}
+
+    @property
+    def progress(self) -> float:
+        if not self.size or self.size <= 0:
+            return 0.0
+        return max(0.0, min(1.0, self.transferred / float(self.size)))
+
+
+@dataclass(frozen=True)
+class BluetoothSnapshot:
+    """Service-owned Bluetooth state exposed via EventBus."""
+
+    available: bool
+    powered: bool
+    discovering: bool
+    adapter_path: str = ""
+    adapter_address: str = ""
+    adapter_name: str = ""
+    devices: tuple[BluetoothDeviceSnapshot, ...] = ()
+    error_message: str = ""
+    pairing: BluetoothPairingChallenge | None = None
+    receiving: bool = False
+    discoverable: bool = False
+    obex_available: bool = False
+    incoming_file: BluetoothIncomingFile | None = None
+    transfer: BluetoothTransferSnapshot | None = None
+
+    @staticmethod
+    def empty(*, error_message: str = "") -> "BluetoothSnapshot":
+        return BluetoothSnapshot(
+            available=False,
+            powered=False,
+            discovering=False,
+            error_message=error_message,
+        )
+
+    @property
+    def connected_devices(self) -> tuple[BluetoothDeviceSnapshot, ...]:
+        return tuple(device for device in self.devices if device.connected)
+
+    @property
+    def paired_devices(self) -> tuple[BluetoothDeviceSnapshot, ...]:
+        return tuple(device for device in self.devices if device.paired)
 
 
 @dataclass(frozen=True)
@@ -733,7 +798,7 @@ def compose_workspaces(
     special_ids = {
         workspace_id
         for workspace_id, record in known.items()
-        if record.is_special and windows_by_workspace.get(workspace_id)
+        if record.is_special
     }
     special_ids.update(
         workspace_id
@@ -745,8 +810,8 @@ def compose_workspaces(
     special_ids.update(
         workspace_id
         for workspace_id, record in known.items()
+        if not record.is_special
         if accent_key_for_workspace(record.name) is not None
-        and windows_by_workspace.get(workspace_id)
         and workspace_id not in regular_ids
     )
 
@@ -769,7 +834,7 @@ def compose_workspaces(
                     is_hypr_special_name(str(workspace_id)),
                 ),
             ),
-            windows_by_workspace[workspace_id],
+            windows_by_workspace.get(workspace_id, ()),
             workspace_id == active_workspace_id,
             focused_window_address,
             icon_for_window,
@@ -870,16 +935,23 @@ class DesktopApplication:
     generic_name: str = ""
     terminal: bool = False
     desktop_path: str = ""
+    # Keep the original field for diagnostics. ``exec_cmd`` is deliberately
+    # cleaned before launching, because desktop-entry field codes are not shell
+    # arguments a user can safely paste into a binding.
+    desktop_exec: str = ""
     new_instance_exec: str = ""
 
 
 @dataclass(frozen=True)
 class ApplicationsSnapshot:
-    """Service-owned application catalog, dock pins, and launcher favorites."""
+    """Service-owned application catalog, dock pins, launcher favorites, and ignored apps."""
 
     applications: tuple[DesktopApplication, ...] = ()
     pinned_ids: tuple[str, ...] = ()
     favorite_ids: tuple[str, ...] = ()
+    ignored_ids: tuple[str, ...] = ()
+    include_hidden: bool = False
+    include_ignored: bool = False
 
     def app_by_id(self, app_id: str) -> DesktopApplication | None:
         wanted = normalize_desktop_id(app_id)
@@ -903,6 +975,56 @@ class ApplicationsSnapshot:
 
     def is_favorite(self, app_id: str) -> bool:
         return normalize_desktop_id(app_id) in self.favorite_ids
+
+    def is_ignored(self, app_id: str) -> bool:
+        return normalize_desktop_id(app_id) in self.ignored_ids
+
+
+@dataclass(frozen=True)
+class SteamGame:
+    """One fully installed Steam game. Not a ``DesktopApplication``: it launches by appid."""
+
+    appid: str
+    name: str
+    library_path: str
+    install_dir: str = ""
+    image_path: str = ""
+    # "vertical" (600x900 capsule), "header" (horizontal fallback) or "" when none.
+    image_kind: str = ""
+    # A better image is downloading; the UI shows a spinner over the placeholder.
+    image_pending: bool = False
+
+
+@dataclass(frozen=True)
+class SteamCatalogSnapshot:
+    """Service-owned Steam catalog plus what the scan could and could not reach."""
+
+    games: tuple[SteamGame, ...] = ()
+    libraries: tuple[str, ...] = ()
+    unavailable_libraries: tuple[str, ...] = ()
+    steam_found: bool = False
+    ignored_appids: tuple[str, ...] = ()
+    include_ignored: bool = False
+    scanned: bool = False
+
+    def game_by_appid(self, appid: str) -> SteamGame | None:
+        wanted = normalize_steam_appid(appid)
+        for game in self.games:
+            if game.appid == wanted:
+                return game
+        return None
+
+    def is_ignored(self, appid: str) -> bool:
+        return normalize_steam_appid(appid) in self.ignored_appids
+
+
+def normalize_steam_appid(value: object) -> str:
+    """Steam appids are positive integers; anything else is not an appid."""
+    text = str(value).strip() if value is not None else ""
+    if not text.isdigit():
+        return ""
+    normalized = str(int(text))
+    return "" if normalized == "0" else normalized
 
 
 TASK_REPEAT_NONE = "none"
@@ -1047,6 +1169,43 @@ def send_pinned_to_overflow(
     if len(ordered) <= visible_limit or ordered.index(ident) >= visible_limit:
         return ordered
     return move_pinned_application(ordered, ident, at_index=visible_limit)
+
+
+def swap_pinned_applications(
+    pinned_ids: Sequence[str],
+    left_id: str,
+    right_id: str,
+) -> tuple[str, ...]:
+    """Exchange the slots of two pinned apps (bar ↔ extras included)."""
+    left = normalize_desktop_id(left_id)
+    right = normalize_desktop_id(right_id)
+    ordered = [normalize_desktop_id(item) for item in pinned_ids if normalize_desktop_id(item)]
+    if not left or not right or left == right:
+        return tuple(ordered)
+    if left not in ordered or right not in ordered:
+        return tuple(ordered)
+    left_index = ordered.index(left)
+    right_index = ordered.index(right)
+    ordered[left_index], ordered[right_index] = ordered[right_index], ordered[left_index]
+    return tuple(ordered)
+
+
+def promote_pinned_from_overflow(
+    pinned_ids: Sequence[str],
+    app_id: str,
+    visible_limit: int,
+) -> tuple[str, ...]:
+    """Bring an extras pin onto the dock by swapping with the last visible slot."""
+    ident = normalize_desktop_id(app_id)
+    ordered = tuple(normalize_desktop_id(item) for item in pinned_ids if normalize_desktop_id(item))
+    if not ident or ident not in ordered or visible_limit < 1:
+        return ordered
+    if len(ordered) <= visible_limit:
+        return ordered
+    index = ordered.index(ident)
+    if index < visible_limit:
+        return ordered
+    return swap_pinned_applications(ordered, ident, ordered[visible_limit - 1])
 
 
 def split_pinned_dock(

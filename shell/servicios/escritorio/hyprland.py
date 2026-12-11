@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -51,8 +52,15 @@ class HyprlandService:
     """Owns one socket listener, the current snapshot, and all Hyprland commands."""
 
     def __init__(self, event_bus: EventBus, persistent_workspaces: int | None) -> None:
+        from ...ui.workspace_accents import (
+            configured_workspace_names,
+            is_hypr_special_name,
+        )
+
         self._event_bus = event_bus
         self._persistent_workspaces = persistent_workspaces
+        self._configured_workspace_names = configured_workspace_names()
+        self._is_hypr_special_name = is_hypr_special_name
         self._snapshot: HyprlandSnapshot | None = None
         self._snapshot_lock = threading.RLock()
         self._floating_clients: tuple[FloatingClient, ...] = ()
@@ -341,7 +349,7 @@ class HyprlandService:
                     workspace_name = workspace.name
                     is_special = workspace.is_special
                     if workspace.active and not is_special:
-                        if not self._get_visible_special_workspace_names():
+                        if not self.get_visible_special_workspace_names():
                             return
                     break
         if workspace_name is None:
@@ -399,7 +407,7 @@ class HyprlandService:
 
     def _handle_socket_event(self, event: str) -> None:
         try:
-            if event in {"workspace", "workspacev2", "focusedmon"}:
+            if event in {"workspace", "workspacev2", "focusedmon", "activespecial"}:
                 snapshot = self._refresh_active_workspace()
                 self._emit(WORKSPACE_CHANGED, snapshot)
                 self._emit_active_window(snapshot)
@@ -423,6 +431,8 @@ class HyprlandService:
                 "renameworkspace",
                 "urgent",
                 "changefloatingmode",
+                "windowtitle",
+                "windowtitlev2",
             }:
                 snapshot = self._refresh_full()
                 self._emit(WORKSPACE_CHANGED, snapshot)
@@ -440,7 +450,18 @@ class HyprlandService:
 
     def _refresh_full(self) -> HyprlandSnapshot:
         clients_raw = self._json("clients")
-        records = tuple(self._workspace(item) for item in self._json("workspaces"))
+        records = [self._workspace(item) for item in self._json("workspaces")]
+        known_workspace_names = {record.name for record in records}
+        for name in self._configured_workspace_names:
+            if name in known_workspace_names:
+                continue
+            records.append(
+                WorkspaceRecord(
+                    id=self._workspace_id({"name": name}),
+                    name=name,
+                    is_special=self._is_hypr_special_name(name),
+                )
+            )
         windows = tuple(self._window(item) for item in clients_raw)
         active_workspace_id = int(self._json("activeworkspace").get("id", 0))
         active_window = self._active_window(self._json("activewindow"))
@@ -513,8 +534,8 @@ class HyprlandService:
     def _workspace(item: dict[str, Any]) -> WorkspaceRecord:
         from ...ui.workspace_accents import is_hypr_special_name
 
-        workspace_id = int(item["id"])
-        name = str(item.get("name", item["id"]))
+        workspace_id = HyprlandService._workspace_id(item)
+        name = str(item.get("name") or item.get("id") or workspace_id)
         return WorkspaceRecord(
             id=workspace_id,
             name=name,
@@ -522,6 +543,22 @@ class HyprlandService:
             # Hypr ``special:…`` scratchpads are true specials for toggle.
             is_special=is_hypr_special_name(name),
         )
+
+    @staticmethod
+    def _workspace_id(item: dict[str, Any]) -> int:
+        workspace_id = item.get("id")
+        if workspace_id is not None:
+            return int(workspace_id)
+
+        from ...ui.workspace_accents import is_hypr_special_name
+
+        name = str(item.get("name") or item.get("address") or "")
+        if name and (is_hypr_special_name(name) or not name.isdigit()):
+            digest = hashlib.blake2b(name.encode("utf-8"), digest_size=8).digest()
+            return -1 - (int.from_bytes(digest, byteorder="big") & 0x7FFFFFFF)
+        if name.isdigit():
+            return int(name)
+        raise HyprlandError("Hyprland workspace is missing its numeric id")
 
     @staticmethod
     def _window(item: dict[str, Any]) -> Window:
@@ -537,8 +574,9 @@ class HyprlandService:
             address=str(item.get("address", "")),
             app_class=app_class,
             title=str(item.get("title", "")),
-            workspace_id=int(workspace.get("id", 0)),
+            workspace_id=HyprlandService._workspace_id(workspace) if workspace else 0,
             pid=pid,
+            is_game=_is_game_client(item),
         )
         application = application_for_window(window)
         return Window(
@@ -549,6 +587,7 @@ class HyprlandService:
             application_name=application.name,
             icon=application.icon,
             pid=window.pid,
+            is_game=window.is_game,
         )
 
     @staticmethod
@@ -621,6 +660,8 @@ class HyprlandService:
             app_class=str(item.get("class", "")),
             title=str(item.get("title", "")),
             workspace_id=0,
+            pid=item.get("pid"),
+            is_game=_is_game_client(item),
         )
         application = application_for_window(window)
         fullscreen = int(item.get("fullscreen", 0) or 0)
@@ -645,7 +686,12 @@ class HyprlandService:
             self._toggle_special_workspace(workspace_name)
             return
 
-        for special_name in self._get_visible_special_workspace_names():
+        if workspace_name and not workspace_name.isdigit() and not workspace_name.startswith("special:"):
+            self._dispatch("workspace", f"name:{workspace_name}")
+            return
+
+        # AidyCOS runs a hyprlang (hyprland.conf) session: classic dispatchers only.
+        for special_name in self.get_visible_special_workspace_names():
             self._toggle_special_workspace(special_name)
 
         self._dispatch("workspace", workspace_name or str(workspace_id))
@@ -657,7 +703,7 @@ class HyprlandService:
         suffix = workspace_name.split(":", 1)[1] if workspace_name.startswith("special:") else workspace_name
         self._dispatch("togglespecialworkspace", suffix)
 
-    def _get_visible_special_workspace_names(self) -> tuple[str, ...]:
+    def get_visible_special_workspace_names(self) -> tuple[str, ...]:
         try:
             monitors = self._json("monitors")
         except HyprlandError:
@@ -672,7 +718,7 @@ class HyprlandService:
         return tuple(names)
 
     def _special_workspace_is_visible(self, workspace_name: str) -> bool:
-        return workspace_name in self._get_visible_special_workspace_names()
+        return workspace_name in self.get_visible_special_workspace_names()
 
     @staticmethod
     def _dispatch(dispatcher: str, argument: str | None = None) -> None:
@@ -720,3 +766,12 @@ class HyprlandService:
             raise HyprlandError("HYPRLAND_INSTANCE_SIGNATURE is not set")
         runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
         return runtime_dir / "hypr" / signature / ".socket2.sock"
+
+
+def _is_game_client(item: dict[str, Any]) -> bool:
+    tags = item.get("tags") or []
+    if isinstance(tags, str):
+        tags = tags.replace(",", " ").split()
+    return item.get("contentType", item.get("content_type", "")) == "game" or any(
+        tag.rstrip("*") == "jugoo-game" for tag in tags
+    )

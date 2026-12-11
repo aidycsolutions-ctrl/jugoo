@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import threading
 import time
@@ -27,26 +28,119 @@ WINDOW_OPENED = "window_opened"
 WINDOW_CLOSED = "window_closed"
 _AUDIO_COMMAND_TIMEOUT_SEC = 2.0
 
+# Codec / chip nicks that do not identify the listening device for humans.
+_CODEC_LABEL = re.compile(
+    r"^(?:ALC|CMI|USB)\d+\b|^HD-Audio\b|\bALC\d+\s+(?:Analog|Digital)\b",
+    re.IGNORECASE,
+)
+
+_PORT_TYPE_LABELS = {
+    "headphones": "Auriculares",
+    "headset": "Auriculares",
+    "line": "Parlantes",
+    "speaker": "Parlantes",
+    "speakers": "Parlantes",
+    "hdmi": "HDMI",
+    "displayport": "DisplayPort",
+}
+
+
+def _clean_label(value: object) -> str:
+    text = str(value or "").strip()
+    if not text or text == "(null)":
+        return ""
+    return text
+
+
+def _is_codec_label(text: str) -> bool:
+    value = text.strip()
+    if not value:
+        return True
+    if _CODEC_LABEL.search(value):
+        return True
+    lowered = value.casefold()
+    return lowered in {"analog", "digital", "stereo", "estéreo analógico", "estereo analogico"}
+
+
+def _label_from_port_name(port_name: str) -> str:
+    name = port_name.casefold()
+    if "headphone" in name or "headset" in name:
+        return "Auriculares"
+    if "lineout" in name or "line-out" in name or "line_out" in name:
+        return "Parlantes"
+    if "speaker" in name:
+        return "Parlantes"
+    if "hdmi" in name:
+        return "HDMI"
+    if "displayport" in name or name.endswith("-dp") or ".dp-" in name:
+        return "DisplayPort"
+    return ""
+
+
+def _active_port_label(item: dict[str, Any]) -> str:
+    """Human label for the sink's active port (headphones vs speakers, etc.)."""
+    active = _clean_label(item.get("active_port"))
+    if not active:
+        return ""
+
+    ports = item.get("ports") or []
+    port: dict[str, Any] | None = None
+    if isinstance(ports, dict):
+        candidate = ports.get(active)
+        if isinstance(candidate, dict):
+            port = candidate
+    elif isinstance(ports, list):
+        for entry in ports:
+            if isinstance(entry, dict) and _clean_label(entry.get("name")) == active:
+                port = entry
+                break
+
+    if port is not None:
+        port_type = _clean_label(port.get("type"))
+        mapped = _PORT_TYPE_LABELS.get(port_type.casefold())
+        if mapped:
+            return mapped
+        description = _clean_label(port.get("description"))
+        if description and not _is_codec_label(description):
+            return description
+
+    return _label_from_port_name(active)
+
 
 def friendly_device_description(item: dict[str, Any], *, fallback: str = "") -> str:
-    """Pick a human-readable sink/source label from pactl JSON."""
+    """Pick a human-readable sink/source label from pactl JSON.
+
+    Prefer the active port (Auriculares / Parlantes) over codec nicks like
+    ``ALC897 Analog``, which do not tell the user where sound is coming from.
+    """
     props = item.get("properties", {}) or {}
+    port_label = _active_port_label(item)
+    nick = _clean_label(props.get("node.nick"))
+
+    if port_label in {"Auriculares", "Parlantes"}:
+        return port_label
+
+    if nick and not _is_codec_label(nick):
+        return nick
+
+    if port_label:
+        return port_label
+
     candidates = (
-        props.get("node.nick"),
+        props.get("device.product.name"),
+        props.get("device.description"),
         item.get("description"),
         props.get("node.description"),
-        props.get("device.description"),
         item.get("name"),
         fallback,
     )
     for value in candidates:
-        text = str(value or "").strip()
-        if text and text != "(null)":
-            # Prefer a slightly richer label when nick is bare chip name.
-            if value == props.get("node.nick"):
-                profile = str(props.get("device.profile.description") or "").strip()
-                if profile and profile != "(null)" and profile.casefold() not in text.casefold():
-                    return f"{text} {profile}"
+        text = _clean_label(value)
+        if text and not _is_codec_label(text):
+            return text
+    for value in candidates:
+        text = _clean_label(value)
+        if text:
             return text
     return fallback or "Salida de audio"
 
@@ -116,6 +210,25 @@ def build_system_volume_state_from_wpctl(output: str) -> SystemVolumeState | Non
     )
 
 
+def audio_output_icon_name(state: SystemVolumeState | None) -> str:
+    """Choose a symbolic icon for the active physical output when identifiable."""
+    if state is None:
+        return "audio-speakers-symbolic"
+    output_name = f"{state.sink_description} {state.sink_name}".casefold()
+    headphone_terms = (
+        "auricular",
+        "audifono",
+        "audífono",
+        "headphone",
+        "headset",
+        "earbud",
+        "earphone",
+    )
+    if any(term in output_name for term in headphone_terms):
+        return "audio-headphones-symbolic"
+    return "audio-speakers-symbolic"
+
+
 class AudioService:
     """Monitors audio streams and maps them to workspaces using EventBus snapshot events."""
 
@@ -131,6 +244,9 @@ class AudioService:
         self._subscribe_process: subprocess.Popen[str] | None = None
         self._operation_threads: set[threading.Thread] = set()
         self._operation_threads_lock = threading.Lock()
+        self._stream_volume_lock = threading.Lock()
+        self._pending_stream_volumes: dict[str, float] = {}
+        self._stream_volume_updates_running: set[str] = set()
 
         self._event_bus.subscribe(WORKSPACE_CHANGED, self._on_hyprland_workspace_changed, on_main=False)
         self._event_bus.subscribe(WINDOW_OPENED, self._on_hyprland_workspace_changed, on_main=False)
@@ -190,11 +306,31 @@ class AudioService:
 
     def set_stream_volume(self, stream_id: str, volume: float) -> None:
         """Set volume (0.0 to 1.0) for a playback or capture stream."""
+        if self._stop_event.is_set():
+            return
+        stream_id = str(stream_id)
         clamped_volume = max(0.0, min(1.0, volume))
-        vol_pct = f"{int(clamped_volume * 100)}%"
         stream_kind = self._stream_kind_for_id(stream_id)
+        with self._stream_volume_lock:
+            self._pending_stream_volumes[stream_id] = clamped_volume
+            if stream_id in self._stream_volume_updates_running:
+                return
+            self._stream_volume_updates_running.add(stream_id)
 
-        def _exec_set() -> None:
+        self._start_operation(
+            "audio-set-volume",
+            lambda: self._flush_stream_volume(stream_id, stream_kind),
+        )
+
+    def _flush_stream_volume(self, stream_id: str, stream_kind: str) -> None:
+        while not self._stop_event.is_set():
+            with self._stream_volume_lock:
+                volume = self._pending_stream_volumes.pop(stream_id, None)
+                if volume is None:
+                    self._stream_volume_updates_running.discard(stream_id)
+                    return
+
+            vol_pct = f"{int(volume * 100)}%"
             if stream_kind == "capture":
                 command = ["pactl", "set-source-input-volume", str(stream_id), vol_pct]
             else:
@@ -202,12 +338,14 @@ class AudioService:
             succeeded = self._run_command(command)
             if not succeeded and stream_kind != "capture":
                 succeeded = self._run_command(
-                    ["wpctl", "set-volume", str(stream_id), str(clamped_volume)],
+                    ["wpctl", "set-volume", str(stream_id), str(volume)],
                 )
             if succeeded and not self._stop_event.is_set():
-                self._update_stream_volume_local(stream_id, clamped_volume)
+                self._update_stream_volume_local(stream_id, volume)
 
-        self._start_operation("audio-set-volume", _exec_set)
+        with self._stream_volume_lock:
+            self._pending_stream_volumes.pop(stream_id, None)
+            self._stream_volume_updates_running.discard(stream_id)
 
     def set_system_volume(self, volume: float) -> None:
         """Set default-sink volume (0.0 to 1.0) for the global bar/OSD control."""

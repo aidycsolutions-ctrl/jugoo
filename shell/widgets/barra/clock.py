@@ -95,6 +95,7 @@ class TaskMonthGrid(Gtk.Box):
 
         self._grid = Gtk.Grid(row_spacing=2, column_spacing=2)
         self._grid.get_style_context().add_class("clock-calendar-days")
+        self._grid.set_column_homogeneous(True)
         self.pack_start(self._grid, False, False, 0)
         self._rebuild_days()
 
@@ -258,7 +259,7 @@ class ClockCalendarPopup(Gtk.Window):
         bus = event_bus
         if bus is None and isinstance(parent, Gtk.Window):
             bus = resolve_event_bus(parent)
-        install_starfield(self, outer, bus, corner_radius=16.0)
+        install_starfield(self, outer, bus)
 
         self._calendar = TaskMonthGrid()
         self._calendar.connect_day_selected(self._on_day_selected)

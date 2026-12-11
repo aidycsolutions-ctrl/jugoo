@@ -1,8 +1,26 @@
 -- Managed by Jugoo acomodador.py. Prefer editing the copy under packaging/hyprland/.
--- Keybinds that talk to the running Jugoo instance (Gio.Application primary).
--- See: jugoo action list
+-- Only keep non-conflicting custom binds here.
 
 local mainMod = "SUPER"
+-- Replace the former editor binding with immediate note capture.
+hl.unbind(mainMod .. " + T")
+hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("gapplication action com.jugoo.Shell quick-note"))
+hl.bind(mainMod .. " + ALT + A", hl.dsp.exec_cmd("gapplication action com.jugoo.Shell notes"))
+local youtubeMusic = "BROWSER='" .. BROWSER .. "' jugoo-youtube-music"
+
+-- The launcher / tray / radial bindings live in config/binds/launcher.lua.
+-- Quick notes, music and the manual game override are managed here.
+hl.bind(mainMod .. " + SHIFT + A", hl.dsp.exec_cmd(youtubeMusic), { locked = true })
+
+-- Repair the focused game window without relying on its WM_CLASS.
+hl.bind(mainMod .. " + SHIFT + G", require("config.jugoo_gaming").mark_active)
+
+-- Suspend the computer using the system sleep configuration.
+hl.unbind(mainMod .. " + SHIFT + Q")
+hl.bind(mainMod .. " + SHIFT + Q", hl.dsp.exec_cmd("systemctl suspend"))
+
+-- AidyCOS: shell binds for Lua sessions without Carlos' config/binds/launcher.lua.
+-- (AidyCOS itself runs hyprland.conf; acomodador syncs the classic copy.)
 local jugoo = "${XDG_BIN_HOME:-$HOME/.local/bin}/jugoo"
 
 local function jugoo_cmd(args)

@@ -34,6 +34,7 @@ from .controllers.pickers import PickersController
 from .controllers.media import MediaController
 from .controllers.phone import PhonePairController
 from .controllers.settings import SettingsController
+from .controllers.steam import SteamController
 from .controllers.volume_osd import VolumeOsdController
 from .controllers.workspace_interaction import WorkspaceInteractionController
 from .eventbus import EventBus
@@ -41,6 +42,8 @@ from .identity import project_root
 from .layout import ShellLayout
 from .runtime_paths import settings_path
 from .servicios.aplicaciones.applications import ApplicationsService
+from .servicios.steam.launch import SteamGameLauncher
+from .servicios.steam.service import SteamGamesService
 from .servicios.portapapeles.servicio import ClipboardService
 from .servicios.audio.audio import AudioService
 from .servicios.audio.audio_visualizer import AudioVisualizerService
@@ -54,8 +57,10 @@ from .servicios.escritorio.desktop_icons import DesktopIconsService
 from .servicios.movil.kdeconnect import PhoneService
 from .servicios.movil.remoto.bridge import RemoteDesktopBridge
 from .servicios.movil.remoto.servidor import RemoteControlService
+from .servicios.bluetooth.bluetooth import BluetoothService
+from .servicios.color.attach import attach_color_service, detach_color_service
+from .servicios.color.modes import color_mode, parse_manual_colors
 from .servicios.multimedia.media import MediaService
-from .servicios.bluetooth.service import BluetoothService
 from .servicios.red.network import NetworkService
 from .servicios.notificaciones.notifications import (
     NOTIFICATION_RECEIVED,
@@ -69,12 +74,15 @@ from .servicios.bandeja.tray import SystemTrayService
 from .servicios.tareas.briefing import StartupTaskBriefing
 from .servicios.tareas.presencia import TaskWatcherBridge
 from .servicios.tareas.tasks import TasksService
-from .servicios.tareas.vigilancia.sesion import ensure_task_watcher_service
+from .servicios.tareas.vigilancia.sesion import (
+    ensure_task_watcher_service,
+    stop_task_watcher_service,
+)
 from .servicios.teclado.actividad import KeyboardActivityService
 from .settings.manager import SettingsManager
 from .widgets.barra.active_window import ActiveWindowWidget
-from .widgets.barra.clock import ClockWidget
 from .widgets.barra.bluetooth import BluetoothWidget
+from .widgets.barra.clock import ClockWidget
 from .widgets.barra.ethernet import EthernetWidget
 from .widgets.barra.battery import BatteryWidget
 from .widgets.barra.keyboard_cat import KeyboardCatWidget
@@ -89,9 +97,17 @@ from .widgets.barra.tray import SystemTrayWidget
 from .widgets.barra.volume import VolumeWidget
 from .widgets.barra.workspace import WorkspaceWidget
 from .widgets.escritorio.layer import DesktopIconsLayer
+from .ui import ShellModuleGroup
 from .ui.starfield import StarfieldBackground
 from .ui.theme import ThemeManager
-from .window_identity import APPLICATION_ID, TITLE_BAR, configure_toplevel, init_window_identity
+from .window_identity import (
+    APPLICATION_ID,
+    TITLE_BAR,
+    configure_toplevel,
+    hyprland_cursor_position,
+    init_window_identity,
+    query_hyprland_monitors,
+)
 
 APP_ID = "shell"
 _STARTUP_STARTED_AT = time.perf_counter()
@@ -199,10 +215,13 @@ class ShellApplication(Gtk.Window):
             theme_choices=self._theme_choices,
             font_setter=self.theme_manager.set_ui_font,
             font_choices=self._font_choices,
+            animation_refresh=self.theme_manager.refresh_animation_gate,
             corner_setter=self.theme_manager.set_corner_style,
         )
         self.hyprland = HyprlandService(self.event_bus, PERSISTENT_WORKSPACES)
         self.applications = ApplicationsService(self.event_bus)
+        self.steam_games = SteamGamesService(self.event_bus)
+        self.steam_launcher = SteamGameLauncher(self.event_bus)
         self.desktop_icons = DesktopIconsService(
             self.event_bus,
             launch_application=self.applications.launch,
@@ -252,6 +271,10 @@ class ShellApplication(Gtk.Window):
         self.set_resizable(True)
         self._configure_layer_shell()
         self.theme_manager.start()
+        # The TOML stays loaded as the base. color.mode, from settings, decides
+        # whether a palette replaces its colors. Off restores that theme once.
+        self.color_service = attach_color_service(self.event_bus, self.theme_manager)
+        self.connect("size-allocate", self._on_bar_allocated)
 
         self.layout = ShellLayout()
         monitor = _gdk_monitor()
@@ -286,7 +309,11 @@ class ShellApplication(Gtk.Window):
         self.layout.left.set_halign(Gtk.Align.START)
         self.layout.left.add(self.active_window_widget)
 
-        self.pinned_apps_widget = PinnedAppsWidget(self.event_bus, self)
+        self.pinned_apps_widget = PinnedAppsWidget(
+            self.event_bus,
+            self,
+            on_radial_launcher=self.toggle_radial_launcher_from_bar,
+        )
         self.layout.left.add(self.pinned_apps_widget)
         self.keyboard_cat_widget = KeyboardCatWidget(self.event_bus, self._bar_host)
         self.layout.left.add(self.keyboard_cat_widget)
@@ -301,20 +328,29 @@ class ShellApplication(Gtk.Window):
             self.event_bus,
             self.notification_service,
             self,
+            self.audio_service,
         )
-        self.layout.right.add(self.notifications_widget)
         self.phone_widget = PhoneWidget(self.event_bus, self.phone_service)
-        self.layout.right.add(self.phone_widget)
-        self.layout.right.add(self.ethernet_widget)
-        self.layout.right.add(self.bluetooth_widget)
-        self.layout.right.add(self.volume_widget)
-        self.layout.right.add(self.battery_widget)
+        self.status_cluster = ShellModuleGroup(
+            "status-cluster",
+            self.notifications_widget,
+            self.phone_widget,
+            self.ethernet_widget,
+            self.bluetooth_widget,
+            self.volume_widget,
+            self.battery_widget,
+        )
+        self.layout.right.add(self.status_cluster)
         self.stats_widget = StatsWidget(self.system_stats, self, self.event_bus)
         self.layout.right.add(self.stats_widget)
         self.tasks_widget = TasksWidget(self.event_bus, self.tasks_service, self)
-        self.layout.right.add(self.tasks_widget)
         self.clock_widget = ClockWidget(self.event_bus, self.tasks_service)
-        self.layout.right.add(self.clock_widget)
+        self.datetime_cluster = ShellModuleGroup(
+            "datetime-cluster",
+            self.tasks_widget,
+            self.clock_widget,
+        )
+        self.layout.right.add(self.datetime_cluster)
         self.settings_widget = SettingsWidget(self.toggle_settings)
         self.layout.right.add(self.settings_widget)
         self.power_widget = PowerWidget(self.power_service, self, self.event_bus)
@@ -322,11 +358,11 @@ class ShellApplication(Gtk.Window):
         self.control_center_controller = ControlCenterController(
             self.event_bus,
             self.network_service,
+            self.bluetooth_service,
             self.ethernet_widget,
+            self.bluetooth_widget,
             self.power_widget,
             self,
-            bluetooth_service=self.bluetooth_service,
-            bluetooth_widget=self.bluetooth_widget,
             phone_service=self.phone_service,
             phone_widget=self.phone_widget,
             remote_service=self.remote_service,
@@ -377,6 +413,14 @@ class ShellApplication(Gtk.Window):
             self,
             close_launcher=self.applications_controller.close_launcher,
             hyprland=self.hyprland,
+            close_qt_center=self._hide_qt_center,
+        )
+        self.steam_controller = SteamController(
+            self.event_bus,
+            self.steam_games,
+            self,
+            close_other_overlays=self._close_overlays_for_steam,
+            notify=self._notify_steam,
         )
         self.ai_prompt_controller = AiPromptController(
             self,
@@ -431,14 +475,49 @@ class ShellApplication(Gtk.Window):
             close_other_overlays=self._close_overlays_for_voice_listen,
         )
         self.settings_controller = SettingsController(
-            open_settings=self.applications_controller.open_settings,
-            close_center=self.applications_controller.close_control_center,
+            open_settings=self._open_settings_destination,
+            close_center=self._close_central_menu,
         )
+        from .qt.host import QtCenterHost
+
+        self.qt_center = QtCenterHost(
+            self.event_bus,
+            self.applications,
+            self.settings_manager,
+            network=self.network_service,
+            bluetooth=self.bluetooth_service,
+            on_power_action=self.power_widget._execute_action,
+            clipboard=self.clipboard_service,
+            on_clipboard_select=self.pickers_controller.select_clipboard_entry,
+            on_clipboard_prepare=self.pickers_controller.prepare_clipboard_open,
+            on_emoji_select=self.pickers_controller.select_emoji,
+            on_emoji_prepare=self.pickers_controller.prepare_emoji_open,
+            emoji_catalog=self.pickers_controller.emoji_catalog,
+            emoji_recent=self.pickers_controller.emoji_recent,
+            notifications=self.notification_service,
+            toast_manager=self.notifications_widget._toast_manager,
+            on_notification_activate=self.notifications_widget.activate_notification,
+            on_notification_app_blocked=self.notifications_widget.clear_toasts_for_app,
+            enabled=True,
+            theme_colors=self._qt_theme_colors,
+        )
+        self.steam_controller.bind_qt_host(self.qt_center)
+        from .qt.host.bar import QtBarHost
+        self.qt_bar = QtBarHost(self, self.qt_center)
+        self.qt_center.bar = self.qt_bar
         self.settings_manager.set_volume_osd_delay_hook(
             self.volume_osd_controller.set_hide_delay_ms
         )
-        # Settings and desktop icon persistence are loaded after the first frame.
-        # Hooks are already connected, so persisted values still apply completely.
+        # Settings and desktop icon persistence are loaded after the first frame
+        # (phase P1). Hooks are connected here, so persisted values apply completely.
+        self.settings_manager.set_visualizer_sync_hook(self._sync_audio_visualizer)
+        self.settings_manager.set_keyboard_cat_sync_hook(self._sync_keyboard_cat)
+        self.settings_manager.register_hook("color.monitor", self._apply_color_monitor)
+        self.settings_manager.register_hook("color.manual", self._apply_color_manual)
+        self.settings_manager.register_hook("color.chroma", self._apply_color_chroma)
+        self.settings_manager.register_hook("color.interval_s", self._apply_color_interval)
+        self.settings_manager.register_hook("color.mode", self._apply_color_mode)
+        self.settings_manager.set_color_restore_hook(self.color_service.restore_base_theme)
 
         self.desktop_icons_layer = DesktopIconsLayer(
             application,
@@ -451,14 +530,16 @@ class ShellApplication(Gtk.Window):
         self.connect("destroy", self._on_destroy)
         self._startup_phase = 0
         self._startup_queue = (
-            ("P1-core", (self._start_settings_and_icons, self.applications.start,
+            ("P1-core", (self._start_settings_and_icons, self._start_qt_shell,
+                          self.applications.start, self.steam_games.start,
+                          self.steam_launcher.start,
                           self.hyprland.start, self.clipboard_service.start,
                           self.audio_service.start, self.battery_service.start,
                           self.volume_osd_controller.start, self.bar_retract_controller.start,
                           self.keyboard_activity.start)),
             ("P2-services", (self.network_service.start, self.bluetooth_service.start, self.notification_service.start,
                               self.media_service.start, self.phone_service.start,
-                              self.remote_service.start, self.audio_visualizer.start,
+                              self.remote_service.start, self._sync_audio_visualizer,
                               self.tasks_service.start, self.task_watcher_bridge.start)),
             ("P3-background", (self._ensure_task_watcher, self._warm_launcher)),
         )
@@ -487,6 +568,12 @@ class ShellApplication(Gtk.Window):
         self.desktop_icons_layer.set_enabled(enabled)
         if enabled:
             self.desktop_icons_layer.show_all()
+
+    def _start_qt_shell(self) -> None:
+        # Upstream starts the Qt center/bar right after settings load.
+        self.qt_center.start()
+        self.qt_bar.start()
+        self._sync_keyboard_cat()
 
     def _warm_launcher(self) -> bool:
         self.applications_controller.warm()
@@ -525,10 +612,41 @@ class ShellApplication(Gtk.Window):
         self.control_center_controller.close_popup()
 
     def toggle_control_center(self) -> None:
+        self.steam_controller.close_panel()
+        self.applications_controller.close_launcher()
         self.control_center_controller.toggle_full_control_center()
+
+    def toggle_bluetooth_panel(self) -> None:
+        self.control_center_controller.toggle_bluetooth_panel()
+
+    def bluetooth_toggle(self) -> None:
+        self.bluetooth_service.toggle_powered()
+
+    def bluetooth_scan(self) -> None:
+        self.bluetooth_service.start_discovery()
+
+    def bluetooth_connect(self, address: str) -> None:
+        self.bluetooth_service.connect_device(address)
+
+    def bluetooth_disconnect(self, address: str) -> None:
+        self.bluetooth_service.disconnect_device(address)
+
+    def bluetooth_pair(self, address: str) -> None:
+        self.bluetooth_service.pair_device(address)
+
+    def bluetooth_remove(self, address: str) -> None:
+        self.bluetooth_service.remove_device(address)
 
     def toggle_notifications(self) -> None:
         self.notifications_widget.toggle_popup()
+
+    def dismiss_popups_outside(self) -> None:
+        """Hyprland mouse-release hook: close popups if the pointer is outside."""
+        from .popup_handle import dismiss_open_popups_if_pointer_outside
+
+        dismiss_open_popups_if_pointer_outside()
+        self.qt_center.dismiss_outside()
+        self.qt_bar.menu.dismiss_outside()
 
     def toggle_session(self) -> None:
         self.power_widget.toggle_menu()
@@ -595,7 +713,111 @@ class ShellApplication(Gtk.Window):
         self.ai_prompt_controller.close()
         self.voice_listen_controller.close()
         self.pickers_controller.close_pickers()
-        self.applications_controller.toggle_launcher()
+        self.steam_controller.close_panel()
+        self.control_center_controller.close_popup()
+        self.qt_center.toggle(view="search")
+
+    def toggle_qt_center(self) -> None:
+        """Alias for the Qt central menu (kept for existing keybinds/actions)."""
+        self.toggle_launcher()
+
+    def _open_settings_destination(self, category) -> None:
+        self.ai_prompt_controller.close()
+        self.pickers_controller.close_pickers()
+        self.steam_controller.close_panel()
+        self.applications_controller.close_launcher()
+        self.qt_center.show(view="settings", category=getattr(category, "value", str(category)))
+
+    def _close_central_menu(self) -> None:
+        self.qt_center.hide()
+        self.applications_controller.close_control_center()
+
+    def toggle_radial_launcher(self) -> None:
+        self._toggle_radial_launcher(at_cursor=False)
+
+    def toggle_radial_launcher_at_cursor(self) -> None:
+        self._toggle_radial_launcher(at_cursor=True)
+
+    def toggle_radial_launcher_from_bar(self) -> None:
+        display = Gdk.Display.get_default()
+        monitor = None
+        if display is not None and self.get_window() is not None:
+            monitor = display.get_monitor_at_window(self.get_window())
+        bar = getattr(self, "qt_bar", None)
+        if bar is not None and bar.ready and bar.geometry and display is not None:
+            x, y, width, _height = bar.geometry
+            monitor = display.get_monitor_at_point(x + width // 2, y + bar.retract)
+        if monitor is None:
+            monitor = _gdk_monitor()
+        if monitor is None:
+            print("shell: radial launcher: bar monitor is unavailable", flush=True)
+            return
+        self._toggle_radial_launcher(at_cursor=False, monitor=monitor)
+
+    def _toggle_radial_launcher(
+        self,
+        *,
+        at_cursor: bool,
+        monitor: Gdk.Monitor | None = None,
+    ) -> None:
+        if self.applications_controller.radial_launcher_visible:
+            self.applications_controller.close_radial_launcher()
+            return
+
+        self.ai_prompt_controller.close()
+        self.pickers_controller.close_pickers()
+        self.steam_controller.close_panel()
+        self.control_center_controller.close_popup()
+        self.settings_controller.close()
+
+        display = Gdk.Display.get_default()
+        if display is None:
+            print("shell: radial launcher: no GDK display is available", flush=True)
+            return
+
+        cursor = hyprland_cursor_position() if at_cursor else None
+        origin = None
+        if monitor is None and cursor is not None:
+            monitor = display.get_monitor_at_point(*cursor)
+            if monitor is not None:
+                geometry = monitor.get_geometry()
+                origin = (cursor[0] - geometry.x, cursor[1] - geometry.y)
+            else:
+                print(
+                    "shell: radial launcher: pointer did not match a GDK monitor; "
+                    "opening centered on the focused monitor",
+                    flush=True,
+                )
+        elif at_cursor:
+            print(
+                "shell: radial launcher: pointer position unavailable; "
+                "opening at the focused monitor center",
+                flush=True,
+            )
+
+        if monitor is None:
+            focused = next(
+                (item for item in query_hyprland_monitors() if item.focused),
+                None,
+            )
+            if focused is not None:
+                monitor = display.get_monitor_at_point(
+                    focused.x + focused.width // 2,
+                    focused.y + focused.height // 2,
+                )
+            if monitor is None:
+                print(
+                    "shell: radial launcher: focused monitor unavailable; "
+                    "falling back to the GDK primary monitor",
+                    flush=True,
+                )
+            if monitor is None:
+                monitor = _gdk_monitor()
+
+        if monitor is None:
+            print("shell: radial launcher: no monitor is available", flush=True)
+            return
+        self.applications_controller.toggle_radial_launcher(monitor, origin=origin)
 
     def toggle_app_wheel(self) -> None:
         self.ai_prompt_controller.close()
@@ -620,20 +842,68 @@ class ShellApplication(Gtk.Window):
     def _close_overlays_for_voice_listen(self) -> None:
         self.ai_prompt_controller.close()
         self.pickers_controller.close_pickers()
+        self.steam_controller.close_panel()
         self.applications_controller.close_control_center()
         self.applications_controller.close_launcher()
+
+    def new_quick_note(self) -> None:
+        self._close_overlays_for_steam()
+        self.steam_controller.close_panel()
+        monitor = _gdk_monitor()
+        if monitor is not None:
+            rect = monitor.get_geometry()
+            x = rect.x + max(0, (rect.width - 340) // 2)
+            y = rect.y + max(55, (rect.height - 380) // 2)
+        else:
+            x, y = 100, 100
+        self.qt_center.notes.new_quick_note(x, y)
+
+    def toggle_notes(self) -> None:
+        if self.qt_center.current_view == "notes" and self.qt_center.is_visible:
+            self.qt_center.hide()
+            return
+        self._close_overlays_for_steam()
+        self.steam_controller.close_panel()
+        self.qt_center.show(view="notes")
+
+    def toggle_steam_games(self) -> None:
+        self.steam_controller.toggle()
+
+    def _notify_steam(self, summary: str, body: str) -> None:
+        self.notification_service.post(
+            app_name="Jugoo",
+            summary=summary,
+            body=body,
+            app_icon="com.jugoo.Shell",
+        )
+
+    def _close_overlays_for_steam(self) -> None:
+        self.ai_prompt_controller.close()
+        self.pickers_controller.close_pickers()
+        self.applications_controller.close_control_center()
+        self.applications_controller.close_launcher()
+        self.control_center_controller.close_popup()
 
     def toggle_clipboard_picker(self) -> None:
         self.ai_prompt_controller.close()
         self.voice_listen_controller.close()
+        self.steam_controller.close_panel()
         self.applications_controller.close_control_center()
-        self.pickers_controller.toggle_clipboard()
+        self.applications_controller.close_launcher()
+        self.qt_center.toggle(view="clipboard")
 
     def toggle_emoji_picker(self) -> None:
         self.ai_prompt_controller.close()
         self.voice_listen_controller.close()
+        self.steam_controller.close_panel()
         self.applications_controller.close_control_center()
-        self.pickers_controller.toggle_emoji()
+        self.applications_controller.close_launcher()
+        self.qt_center.toggle(view="emoji")
+
+    def _hide_qt_center(self) -> None:
+        qt = getattr(self, "qt_center", None)
+        if qt is not None:
+            qt.hide()
 
     def toggle_media_popup(self) -> None:
         self.media_controller.toggle_popup()
@@ -642,7 +912,19 @@ class ShellApplication(Gtk.Window):
         self.ai_prompt_controller.close()
         self.voice_listen_controller.close()
         self.pickers_controller.close_pickers()
-        self.settings_controller.toggle()
+        self.steam_controller.close_panel()
+        self.applications_controller.close_launcher()
+        self.qt_center.toggle(view="settings", category="general")
+
+    def _qt_theme_colors(self) -> dict[str, str]:
+        from dataclasses import fields
+
+        from .ui.theme import active_theme
+
+        current = active_theme()
+        if current is None:
+            return {}
+        return {field.name: getattr(current.colors, field.name) for field in fields(current.colors)}
 
     def open_tasks_panel(self) -> None:
         self.tasks_service.request_panel()
@@ -702,8 +984,32 @@ class ShellApplication(Gtk.Window):
         return ui_font_choices()
 
     def _ensure_task_watcher(self) -> bool:
-        ensure_task_watcher_service()
+        from . import config as shell_config
+
+        if shell_config.TASK_WATCHER_ENABLED:
+            ensure_task_watcher_service()
+        else:
+            stop_task_watcher_service()
         return False
+
+    def _sync_audio_visualizer(self) -> None:
+        from . import config as shell_config
+
+        if shell_config.AUDIO_VISUALIZER_ENABLED:
+            self.audio_visualizer.start()
+        else:
+            self.audio_visualizer.stop_sampling()
+
+    def _sync_keyboard_cat(self) -> None:
+        from . import config as shell_config
+
+        enabled = bool(shell_config.KEYBOARD_CAT_ENABLED)
+        if enabled:
+            self.keyboard_cat_widget.show()
+            self.keyboard_activity.start()
+        else:
+            self.keyboard_cat_widget.hide()
+            self.keyboard_activity.close()
 
     def _configure_layer_shell(self) -> None:
         GtkLayerShell.init_for_window(self)
@@ -722,8 +1028,34 @@ class ShellApplication(Gtk.Window):
         if monitor is not None:
             GtkLayerShell.set_monitor(self, monitor)
 
+    def _apply_color_monitor(self, _manager: object, _definition: object, value: object) -> None:
+        self.color_service.set_monitor(str(value or ""))
+
+    def _apply_color_manual(self, _manager: object, _definition: object, value: object) -> None:
+        self.color_service.set_manual_colors(parse_manual_colors(str(value or "")))
+
+    def _apply_color_mode(self, _manager: object, _definition: object, value: object) -> None:
+        self.color_service.set_mode(color_mode(value))
+
+    def _apply_color_chroma(self, _manager: object, _definition: object, value: object) -> None:
+        self.color_service.set_chroma(int(value))
+
+    def _apply_color_interval(self, _manager: object, _definition: object, value: object) -> None:
+        try:
+            seconds = int(value)
+        except (TypeError, ValueError):
+            seconds = 2
+        self.color_service.set_sample_interval(seconds)
+
+    def _on_bar_allocated(self, _widget: Gtk.Widget, allocation: Gdk.Rectangle) -> None:
+        self.color_service.set_bar_inset(int(allocation.height))
+
     def _on_destroy(self, *_args) -> None:
         # No service may enqueue UI work once destruction starts.
+        # Color closes first: it still needs the theme manager's restore path
+        # only while alive, and it must drop THEME_CHANGED before the theme goes.
+        self.qt_bar.close()
+        detach_color_service(self.color_service)
         self.theme_manager.close()
         self.settings_manager.close()
         self.event_bus.close()
@@ -744,13 +1076,17 @@ class ShellApplication(Gtk.Window):
         self.task_watcher_bridge.close()
         self.tasks_service.close()
         self.settings_controller.close()
+        self.qt_center.close()
         self.pickers_controller.close()
-        self.applications_controller.close_launcher()
+        self.steam_controller.close()
+        self.applications_controller.close()
         self.clipboard_service.close()
         self.applications.close()
         self.desktop_icons.close()
         if getattr(self, "desktop_icons_layer", None) is not None:
             self.desktop_icons_layer.destroy()
+        self.steam_launcher.close()
+        self.steam_games.close()
         self.keyboard_activity.close()
         self.hyprland.close()
 
@@ -790,9 +1126,9 @@ class ShellGtkApplication(Gtk.Application):
     def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
         from .actions import (
             UNSUPPORTED,
-            dispatch_action,
+            dispatch_invocation,
             format_actions_help,
-            resolve_actions_from_argv,
+            resolve_action_calls,
         )
 
         arguments = [str(item) for item in command_line.get_arguments()[1:]]
@@ -803,8 +1139,8 @@ class ShellGtkApplication(Gtk.Application):
             print(format_actions_help())
             return 0
 
-        names = resolve_actions_from_argv(arguments)
-        if not names:
+        calls = resolve_action_calls(arguments)
+        if not calls:
             self.activate()
             return 0
 
@@ -815,12 +1151,12 @@ class ShellGtkApplication(Gtk.Application):
             return 1
 
         status = 0
-        for name in names:
-            if name in UNSUPPORTED:
-                print(f"jugoo: {UNSUPPORTED[name]}", file=sys.stderr)
+        for call in calls:
+            if call.name in UNSUPPORTED:
+                print(f"jugoo: {UNSUPPORTED[call.name]}", file=sys.stderr)
                 status = 2
                 continue
-            error = dispatch_action(name, shell)
+            error = dispatch_invocation(call, shell)
             if error:
                 print(f"jugoo: {error}", file=sys.stderr)
                 status = 2

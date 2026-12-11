@@ -15,7 +15,7 @@ gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
 
 from ...config import LAUNCHER_MAX_HEIGHT, LAUNCHER_WIDTH
-from ...ui.door import DoorAxis, DoorClip
+from ...ui.door import BubblePop
 from ...ui.starfield import install_starfield, resolve_event_bus
 from ...ui.theme import active_theme
 from ...window_identity import configure_interactive_popup, configure_toplevel, register_shell_popup
@@ -38,13 +38,16 @@ class PickerOverlay(Gtk.Window):
         layout: str = "simple",
         card_width: int | None = None,
         card_height: int = -1,
-        door_axis: DoorAxis = "vertical",
     ) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self._session = session
         self._closing = False
         self._opening = False
         self._present_generation = 0
+        # Gtk.Widget.hide() on the toplevel preserves child visibility.  After
+        # the initial map, recursing through the complete result tree with
+        # show_all() again is needless work on every picker opening.
+        self._contents_shown = False
         self._layout = layout
         self._focus_search_on_open = True
         self._card_height_request = card_height
@@ -81,7 +84,7 @@ class PickerOverlay(Gtk.Window):
         aligner.set_valign(Gtk.Align.CENTER)
         backdrop.add(aligner)
 
-        self._door = DoorClip(axis=door_axis)
+        self._door = BubblePop()
         aligner.pack_start(self._door, False, False, 0)
 
         card = Gtk.EventBox()
@@ -97,7 +100,6 @@ class PickerOverlay(Gtk.Window):
             card,
             outer,
             resolve_event_bus(shell_window),
-            corner_radius=16.0,
         )
 
         self._search_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -297,8 +299,9 @@ class PickerOverlay(Gtk.Window):
     def set_search_row_visible(self, visible: bool) -> None:
         self._search_row.set_no_show_all(not visible)
         if visible:
-            # show_all so the SearchEntry is visible after the row was hide()'d
-            # while Configuraciones was active.
+            # show() only flips this box. If options were the first map,
+            # no_show_all skipped the entry and the checks, so they stay blank
+            # until show_all() walks that subtree.
             self._search_row.show_all()
         else:
             self._search_row.hide()
@@ -435,7 +438,24 @@ class PickerOverlay(Gtk.Window):
         theme = active_theme()
         return theme is None or theme.animation.enabled
 
+    def dismiss_immediately(self) -> None:
+        """Unmap without the close animation and drop the keyboard grab.
+
+        Clipboard and emoji paste a Ctrl+V into the previous window. The door
+        animation would keep this layer mapped with exclusive keyboard, so the
+        shortcut would land here instead of in the entry the user was typing.
+        """
+        self._session.close_session()
+        self._present_generation += 1
+        self._opening = False
+        self._closing = False
+        self._cancel_size_anim()
+        self._door.cancel()
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
+        self.hide()
+
     def _present_door(self) -> None:
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
         # Already fully open: refresh size after content changes, do not replay the door.
         if (
             self.get_visible()
@@ -465,11 +485,15 @@ class PickerOverlay(Gtk.Window):
         # Stay opaque: opacity 0→1 on a fullscreen layer was the black flash.
         self.set_opacity(1.0)
         self._door.apply(0.0)
-        self.show_all()
+        initial_show = not self._contents_shown
+        if not initial_show:
+            self.show()
+        else:
+            self.show_all()
+            self._contents_shown = True
         self.present()
-        # GTK3 show_all() unhides every Stack child and widgets previously hide()'d
-        # without set_no_show_all — subclasses must reassert mode chrome.
-        self.on_after_show_all()
+        if initial_show:
+            self.on_after_show_all()
 
         if reversing:
             self._door.capture_full_size()
@@ -480,26 +504,12 @@ class PickerOverlay(Gtk.Window):
             self._door.open(from_progress=start, on_complete=self._on_door_open_complete)
             return
 
-        # Wait for allocate/realize before measuring — first map used to get 1×1.
-        GLib.idle_add(self._begin_door_open, generation)
-
-    def _begin_door_open(self, generation: int) -> bool:
-        if generation != self._present_generation or self._closing:
-            return False
-        self._door.capture_full_size()
-        if not self._door.size_ready():
-            # Content not laid out yet; try once more on the next idle.
-            GLib.idle_add(self._begin_door_open_retry, generation)
-            return False
-        self._start_measured_open(generation)
-        return False
-
-    def _begin_door_open_retry(self, generation: int) -> bool:
-        if generation != self._present_generation or self._closing:
-            return False
+        # The visible tree now contains the final results, so refresh its
+        # natural card size before the first frame. This is essential for the
+        # horizontal Emoji door, whose width can exceed its initial seed. Keep
+        # the measurement synchronous to avoid an idle delay before animation.
         self._door.capture_full_size()
         self._start_measured_open(generation)
-        return False
 
     def _start_measured_open(self, generation: int) -> None:
         if generation != self._present_generation or self._closing:

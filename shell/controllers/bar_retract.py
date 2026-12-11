@@ -11,6 +11,7 @@ gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
 
 from .. import config as shell_config
+from ..ui.shell_motion import MotionHold
 from ..eventbus import EventBus
 from ..identity import WAYLAND_APP_ID
 from ..models import FloatingClient
@@ -53,6 +54,7 @@ class BarRetractController:
         self._reveal_strip = _TopRevealStrip(self._on_top_contact)
         self._shell.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK)
         self._shell.connect("enter-notify-event", self._on_top_contact)
+        self._motion = MotionHold()
 
         self._event_bus.subscribe(FLOATING_LAYOUT_CHANGED, self._on_layout_hint)
         self._event_bus.subscribe(WORKSPACE_CHANGED, self._on_layout_hint)
@@ -123,6 +125,10 @@ class BarRetractController:
         )
 
     def _bar_monitor_geometry(self) -> tuple[int, int, int, int] | None:
+        bar = getattr(self._shell, "qt_bar", None)
+        if bar is not None and bar.ready and bar.geometry is not None:
+            x, y, _width, _height = bar.monitor_geometry or bar.geometry
+            return x, y, bar.geometry[2], bar.geometry[3]
         window = self._shell.get_window()
         display = self._shell.get_display()
         if window is None or display is None:
@@ -192,11 +198,13 @@ class BarRetractController:
             shell_config.BAR_RETRACT_ANIM_TICK_MS,
             self._anim_tick,
         )
+        self._motion.hold()
 
     def _stop_anim(self) -> None:
         if self._anim_source_id:
             GLib.source_remove(self._anim_source_id)
             self._anim_source_id = 0
+        self._motion.release()
 
     def _anim_tick(self) -> bool:
         nxt = step_retract_px(
@@ -209,10 +217,15 @@ class BarRetractController:
             self._current_retract = self._target_retract
             self._apply_retract(int(round(self._target_retract)))
             self._anim_source_id = 0
+            self._motion.release()
             return False
         return True
 
     def _apply_retract(self, retract_px: int) -> None:
+        bar = getattr(self._shell, "qt_bar", None)
+        if bar is not None and bar.ready:
+            bar.set_retract(retract_px)
+            return
         bar_height = max(1, int(self._shell.get_allocated_height()))
         retract_px = max(0, min(retract_px, bar_height))
         if retract_px == self._applied_retract_px and (

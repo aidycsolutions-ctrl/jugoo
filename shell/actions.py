@@ -8,6 +8,7 @@ Preferred CLI::
 
     jugoo action launcher
     jugoo action list
+    jugoo action bluetooth-connect AA:BB:CC:DD:EE:FF
 
 Legacy flags (``--toggle-launcher``, …) remain and resolve to the same names.
 """
@@ -28,6 +29,16 @@ class ShellAction:
     legacy_flags: tuple[str, ...] = ()
     # If False, keep for CLI/compat but discourage new global binds.
     recommend_global_bind: bool = True
+    # When True, the next CLI token is treated as an address/path argument.
+    takes_target: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ActionInvocation:
+    """Resolved action plus optional target argument (e.g. Bluetooth address)."""
+
+    name: str
+    args: tuple[str, ...] = ()
 
 
 # Canonical action ids — keep this list small on purpose.
@@ -52,6 +63,14 @@ ACTIONS: tuple[ShellAction, ...] = (
         "Toggle quick-access app wheel around the pointer (dock pins)",
     ),
     ShellAction(
+        "radial-launcher",
+        "Toggle the radial launcher on the focused monitor",
+    ),
+    ShellAction(
+        "radial-launcher-cursor",
+        "Toggle the radial launcher at the pointer position",
+    ),
+    ShellAction(
         "clipboard",
         "Toggle clipboard history picker",
         legacy_flags=("--toggle-clipboard",),
@@ -60,6 +79,12 @@ ACTIONS: tuple[ShellAction, ...] = (
         "emoji",
         "Toggle emoji picker",
         legacy_flags=("--toggle-emoji",),
+    ),
+    ShellAction("quick-note", "Create a blank floating note, discarded if closed empty"),
+    ShellAction("notes", "Toggle the notes board (bottom edge)"),
+    ShellAction(
+        "steam",
+        "Toggle Steam games panel (right screen edge)",
     ),
     ShellAction(
         "playStopMusic",
@@ -86,6 +111,11 @@ ACTIONS: tuple[ShellAction, ...] = (
         "settings",
         "Open Settings (also reachable from Search / Control Center)",
         legacy_flags=("--toggle-settings",),
+        recommend_global_bind=False,
+    ),
+    ShellAction(
+        "qt-center",
+        "Toggle the Qt/QML central menu (alias of launcher)",
         recommend_global_bind=False,
     ),
     ShellAction(
@@ -139,6 +169,11 @@ ACTIONS: tuple[ShellAction, ...] = (
         recommend_global_bind=False,
     ),
     ShellAction(
+        "dismiss-popups-outside",
+        "Close shell popups if the pointer is outside them (Hyprland mouse-release hook)",
+        recommend_global_bind=False,
+    ),
+    ShellAction(
         "reload-theme",
         "Reload active theme CSS",
         legacy_flags=("--reload-theme",),
@@ -154,6 +189,38 @@ ACTIONS: tuple[ShellAction, ...] = (
         "Restore previous SDDM theme selection (Polkit)",
         recommend_global_bind=False,
     ),
+    ShellAction(
+        "bluetooth-toggle",
+        "Toggle Bluetooth adapter power",
+    ),
+    ShellAction(
+        "bluetooth-scan",
+        "Start Bluetooth device discovery",
+    ),
+    ShellAction(
+        "bluetooth-connect",
+        "Connect to a Bluetooth device (requires address)",
+        takes_target=True,
+        recommend_global_bind=False,
+    ),
+    ShellAction(
+        "bluetooth-disconnect",
+        "Disconnect a Bluetooth device (requires address)",
+        takes_target=True,
+        recommend_global_bind=False,
+    ),
+    ShellAction(
+        "bluetooth-pair",
+        "Pair a Bluetooth device (requires address)",
+        takes_target=True,
+        recommend_global_bind=False,
+    ),
+    ShellAction(
+        "bluetooth-remove",
+        "Forget / remove a paired Bluetooth device (requires address)",
+        takes_target=True,
+        recommend_global_bind=False,
+    ),
 )
 
 _BY_NAME = {action.name: action for action in ACTIONS}
@@ -162,6 +229,7 @@ _BY_FLAG = {
     for action in ACTIONS
     for flag in action.legacy_flags
 }
+_TARGET_ACTIONS = {action.name for action in ACTIONS if action.takes_target}
 
 # Known but intentionally unsupported — callers get a clear error, not a silent no-op.
 UNSUPPORTED: dict[str, str] = {
@@ -197,25 +265,26 @@ def remote_launchable_actions() -> tuple[ShellAction, ...]:
     )
 
 
-def resolve_actions_from_argv(arguments: Sequence[str]) -> tuple[str, ...]:
-    """Return ordered unique action names requested by ``argv`` (without prog name).
+def resolve_action_calls(arguments: Sequence[str]) -> tuple[ActionInvocation, ...]:
+    """Return ordered unique action invocations from ``argv`` (without prog name).
 
     Accepts::
 
         action launcher
         action launcher clipboard
+        action bluetooth-connect AA:BB:CC:DD:EE:FF
         --toggle-launcher
-        --list-actions   (handled by caller; not returned here)
     """
     args = [str(item) for item in arguments]
-    names: list[str] = []
-    seen: set[str] = set()
+    calls: list[ActionInvocation] = []
+    seen: set[tuple[str, tuple[str, ...]]] = set()
 
-    def add(name: str) -> None:
-        if name in seen:
+    def add(name: str, call_args: tuple[str, ...] = ()) -> None:
+        key = (name, call_args)
+        if key in seen:
             return
-        seen.add(name)
-        names.append(name)
+        seen.add(key)
+        calls.append(ActionInvocation(name, call_args))
 
     i = 0
     while i < len(args):
@@ -223,8 +292,13 @@ def resolve_actions_from_argv(arguments: Sequence[str]) -> tuple[str, ...]:
         if token in {"action", "toggle"}:
             i += 1
             while i < len(args) and not args[i].startswith("-"):
-                add(args[i])
+                name = args[i]
                 i += 1
+                call_args: tuple[str, ...] = ()
+                if name in _TARGET_ACTIONS and i < len(args) and not args[i].startswith("-"):
+                    call_args = (args[i],)
+                    i += 1
+                add(name, call_args)
             continue
         if token in _BY_FLAG:
             add(_BY_FLAG[token])
@@ -235,7 +309,12 @@ def resolve_actions_from_argv(arguments: Sequence[str]) -> tuple[str, ...]:
             i += 1
             continue
         i += 1
-    return tuple(names)
+    return tuple(calls)
+
+
+def resolve_actions_from_argv(arguments: Sequence[str]) -> tuple[str, ...]:
+    """Return ordered unique action names (compatibility helper)."""
+    return tuple(call.name for call in resolve_action_calls(arguments))
 
 
 def format_actions_help() -> str:
@@ -243,16 +322,21 @@ def format_actions_help() -> str:
     for action in ACTIONS:
         bind = "bind OK" if action.recommend_global_bind else "prefer in-app"
         flags = ", ".join(action.legacy_flags) if action.legacy_flags else "—"
-        lines.append(f"  {action.name:<16} {action.description}")
-        lines.append(f"  {'':16} legacy: {flags}  [{bind}]")
+        label = f"{action.name} <address>" if action.takes_target else action.name
+        lines.append(f"  {label:<28} {action.description}")
+        lines.append(f"  {'':28} legacy: {flags}  [{bind}]")
     lines.append("")
     lines.append("Unsupported (do not bind to Jugoo):")
     for name, reason in UNSUPPORTED.items():
-        lines.append(f"  {name:<16} {reason}")
+        lines.append(f"  {name:<28} {reason}")
     return "\n".join(lines)
 
 
-def dispatch_action(name: str, shell) -> str | None:
+def dispatch_action(
+    name: str,
+    shell,
+    args: Sequence[str] = (),
+) -> str | None:
     """Run ``name`` on ``shell`` (ShellApplication). Return error message or None."""
     if name in UNSUPPORTED:
         return UNSUPPORTED[name]
@@ -260,19 +344,28 @@ def dispatch_action(name: str, shell) -> str | None:
     if action is None:
         return f"unknown action {name!r}; try: jugoo action list"
 
+    if action.takes_target and not args:
+        return f"action {name!r} requires a device address"
+
     handlers: dict[str, Callable[[], None]] = {
         "ask": lambda: shell.toggle_ai_prompt(),
         "listen": lambda: shell.toggle_voice_listen(),
         "launcher": lambda: shell.toggle_launcher(),
         "app-wheel": lambda: shell.toggle_app_wheel(),
+        "radial-launcher": lambda: shell.toggle_radial_launcher(),
+        "radial-launcher-cursor": lambda: shell.toggle_radial_launcher_at_cursor(),
         "clipboard": lambda: shell.toggle_clipboard_picker(),
         "emoji": lambda: shell.toggle_emoji_picker(),
+        "quick-note": lambda: shell.new_quick_note(),
+        "notes": lambda: shell.toggle_notes(),
+        "steam": lambda: shell.toggle_steam_games(),
         "playStopMusic": lambda: shell.media_service.play_pause_player(),
         "musicVolumeUp": lambda: shell.media_service.volume_up_player(),
         "musicVolumeDown": lambda: shell.media_service.volume_down_player(),
         "musicMuteToggle": lambda: shell.media_service.mute_toggle_player(),
         "media": lambda: shell.toggle_media_popup(),
         "settings": lambda: shell.toggle_settings(),
+        "qt-center": lambda: shell.toggle_qt_center(),
         "control-center": lambda: shell.toggle_control_center(),
         "notifications": lambda: shell.toggle_notifications(),
         "session": lambda: shell.toggle_session(),
@@ -283,12 +376,23 @@ def dispatch_action(name: str, shell) -> str | None:
         "phone": lambda: shell.toggle_phone_panel(),
         "remote": lambda: shell.toggle_remote_control(),
         "tasks": lambda: shell.open_tasks_panel(),
+        "dismiss-popups-outside": lambda: shell.dismiss_popups_outside(),
         "reload-theme": lambda: shell.reload_theme(),
         "sddm-apply": lambda: shell.apply_sddm_theme(),
         "sddm-restore": lambda: shell.restore_sddm_theme(),
+        "bluetooth-toggle": lambda: shell.bluetooth_toggle(),
+        "bluetooth-scan": lambda: shell.bluetooth_scan(),
+        "bluetooth-connect": lambda: shell.bluetooth_connect(args[0]),
+        "bluetooth-disconnect": lambda: shell.bluetooth_disconnect(args[0]),
+        "bluetooth-pair": lambda: shell.bluetooth_pair(args[0]),
+        "bluetooth-remove": lambda: shell.bluetooth_remove(args[0]),
     }
     handler = handlers.get(name)
     if handler is None:
         return f"action {name!r} is not wired"
     handler()
     return None
+
+
+def dispatch_invocation(call: ActionInvocation, shell) -> str | None:
+    return dispatch_action(call.name, shell, call.args)
