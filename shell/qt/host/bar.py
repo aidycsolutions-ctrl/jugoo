@@ -341,6 +341,19 @@ class QtBarHost:
             except (TypeError, ValueError):
                 pass
             return {"ok": True}
+        if kind == "window_icon" and key.startswith("workspace:"):
+            address = str(payload.get("address") or "").strip()
+            snapshot = shell.hyprland.snapshot
+            known_address = any(
+                window.address == address
+                for workspace in (snapshot.workspaces if snapshot else ())
+                for window in workspace.windows
+            )
+            if address and known_address:
+                workspace_id = int(key.split(":", 1)[1])
+                shell.workspace_widget._on_window_icon_clicked(workspace_id, address)
+                return {"ok": True}
+            return {"ok": False, "error": "La ventana ya no está disponible."}
         if key.startswith("workspace:") and widget:
             wid = int(key.split(":", 1)[1])
             if kind == "enter":

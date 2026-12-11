@@ -115,6 +115,7 @@ Item {
                 }
                 Item {
                     id: icons
+                    z: 1
                     readonly property int count: cell.ws.icons ? cell.ws.icons.length : 0
                     readonly property bool horizontalTriple: count === 3
                     readonly property int columns: horizontalTriple ? count : Math.ceil(count / 2)
@@ -160,8 +161,10 @@ Item {
                     Repeater {
                         model: cell.ws.icons ? cell.ws.icons.length : 0
                         delegate: Image {
+                            id: windowIcon
                             required property int index
                             property var app: cell.ws.icons[index]
+                            objectName: "workspace-window-icon:" + (app.address || "")
                             width: app.focused ? 18 : 15; height: width
                             // Three icons use one row; other counts fill vertical pairs.
                             x: icons.horizontalTriple
@@ -171,6 +174,15 @@ Item {
                                                                            : (index % 2) * 22 + (22 - height) / 2
                             sourceSize.width: width; sourceSize.height: height
                             source: app.icon.indexOf("/") === 0 ? "file://" + app.icon : "image://themeIcon/" + encodeURIComponent(app.icon)
+                            MouseArea {
+                                anchors.fill: parent
+                                z: 2
+                                enabled: !!windowIcon.app.address
+                                acceptedButtons: Qt.LeftButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: bar.send("window_icon", "workspace:" + cell.ws.id, 1, null,
+                                                     {address: windowIcon.app.address})
+                            }
                         }
                     }
                 }
