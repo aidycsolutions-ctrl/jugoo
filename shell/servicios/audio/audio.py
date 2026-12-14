@@ -334,7 +334,7 @@ class AudioService:
         if self._stop_event.is_set():
             return
         clamped_volume = max(0.0, min(1.0, volume))
-        self._apply_system_volume_local(clamped_volume)
+        self._apply_system_volume_local(volume=clamped_volume)
         with self._stream_volume_lock:
             self._pending_system_volume = clamped_volume
             if self._system_volume_update_running:
@@ -356,18 +356,6 @@ class AudioService:
                 self._run_command(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{volume:.2f}"])
         with self._stream_volume_lock:
             self._system_volume_update_running = False
-
-    def _apply_system_volume_local(self, volume: float) -> None:
-        """Optimistic snapshot update so the bar follows the drag immediately."""
-        with self._snapshot_lock:
-            current = self._snapshot.system_volume
-            if current is None:
-                return
-            self._snapshot = replace(
-                self._snapshot, system_volume=replace(current, volume=volume)
-            )
-            snapshot = self.snapshot
-        self._event_bus.emit(AUDIO_CHANGED, snapshot)
 
     def _flush_stream_volume(self, stream_id: str, stream_kind: str) -> None:
         while not self._stop_event.is_set():
@@ -393,25 +381,6 @@ class AudioService:
         with self._stream_volume_lock:
             self._pending_stream_volumes.pop(stream_id, None)
             self._stream_volume_updates_running.discard(stream_id)
-
-    def set_system_volume(self, volume: float) -> None:
-        """Set default-sink volume (0.0 to 1.0) for the global bar/OSD control."""
-        clamped_volume = max(0.0, min(1.0, volume))
-        vol_pct = f"{int(round(clamped_volume * 100))}%"
-
-        def _exec_set() -> None:
-            succeeded = self._run_command(
-                ["pactl", "set-sink-volume", "@DEFAULT_SINK@", vol_pct],
-            )
-            if not succeeded:
-                succeeded = self._run_command(
-                    ["wpctl", "set-volume", "-l", "1.5", "@DEFAULT_AUDIO_SINK@", str(clamped_volume)],
-                )
-            if succeeded and not self._stop_event.is_set():
-                self._apply_system_volume_local(volume=clamped_volume)
-                self._refresh_audio()
-
-        self._start_operation("audio-set-system-volume", _exec_set)
 
     def toggle_system_mute(self) -> None:
         """Toggle mute on the default sink."""

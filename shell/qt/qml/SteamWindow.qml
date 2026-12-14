@@ -22,7 +22,7 @@ Window {
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop | LayerShell.Window.AnchorBottom | LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorRight
-    screen: CenterApi.steamScreen
+    LayerShell.Window.screen: CenterApi.steamScreen
     LayerShell.Window.keyboardInteractivity: opening ? LayerShell.Window.KeyboardInteractivityExclusive : LayerShell.Window.KeyboardInteractivityNone
 
     property var state: ({games: [], insights: {}})

@@ -25,8 +25,10 @@ Window {
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.anchors: LayerShell.Window.AnchorBottom
+    LayerShell.Window.wantsToBeOnActiveScreen: true
     LayerShell.Window.margins: CenterApi.volumeOsdMargins()
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
+    LayerShell.Window.activateOnShow: false
     property var state: ({visible: false, percent: 0, muted: false, device: ""})
     property bool showing: false
     readonly property bool motion: state.animations !== false

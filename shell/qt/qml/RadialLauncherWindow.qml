@@ -20,7 +20,7 @@ Window {
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop | LayerShell.Window.AnchorBottom
                                | LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorRight
-    screen: CenterApi.radialScreen
+    LayerShell.Window.screen: CenterApi.radialScreen
     LayerShell.Window.keyboardInteractivity: visible ? LayerShell.Window.KeyboardInteractivityExclusive
                                                      : LayerShell.Window.KeyboardInteractivityNone
 

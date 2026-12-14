@@ -50,9 +50,9 @@ def run_qt_center(argv: list[str] | None = None) -> int:
     # properties alone often resolve to null inside those compilation units.
     qmlRegisterSingletonInstance("Jugoo.Center", 1, 0, "CenterApi", api)
     engine = QQmlApplicationEngine()
-    from .layer_shell import configure_layer_shell
+    from .layer_shell import compat_qml_root, configure_layer_shell
     radial_available = configure_layer_shell(engine)
-    qml_root = qml_dir()
+    qml_root = compat_qml_root(qml_dir())
     engine.addImportPath(str(qml_root))
     from .icons_provider import ThemeIconProvider, configure_icon_theme
 

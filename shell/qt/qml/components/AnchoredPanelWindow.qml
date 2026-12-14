@@ -11,7 +11,7 @@ Window {
     flags: Qt.FramelessWindowHint
     LayerShell.Window.scope: "shell-qt-panel-" + panelView
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
-    screen: CenterApi.barScreen
+    LayerShell.Window.screen: CenterApi.barScreen
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop | LayerShell.Window.AnchorLeft
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.keyboardInteractivity: visible ? LayerShell.Window.KeyboardInteractivityExclusive : LayerShell.Window.KeyboardInteractivityNone

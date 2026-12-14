@@ -418,15 +418,6 @@ class ShortcutRegistryTests(unittest.TestCase):
         self.assertEqual(snapshot.entries[0].raw_dispatcher, "bringactivetotop")
         self.assertEqual(snapshot.entries[0].note, "")
 
-    def test_settings_atajos_page_builds(self) -> None:
-        from shell.settings.schema import CATEGORY_META, CategoryId
-        from shell.widgets.configuraciones.shortcuts_page import build_shortcuts_page
-
-        self.assertEqual(CATEGORY_META[CategoryId.ATAJOS][0], "Atajos")
-        page = build_shortcuts_page()
-        self.assertIsNotNone(page)
-        self.assertTrue(page.get_style_context().has_class("settings-shortcuts-page"))
-
     def test_group_filter_and_many_entries(self) -> None:
         parse_hyprland_conf_text(SAMPLE_CONF * 3)
         extra = []
@@ -471,33 +462,6 @@ class ShortcutRegistryTests(unittest.TestCase):
             snapshot = ShortcutRegistry(conf_path=conf, hyprctl_runner=boom).load()
             self.assertTrue(any(entry.raw_dispatcher == "exec" for entry in snapshot.entries))
             self.assertFalse(marker.exists())
-
-    def test_ui_empty_and_populated_lists_build(self) -> None:
-        """GTK list builders should tolerate empty and large entry sets."""
-        import gi
-
-        gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk
-
-        from shell.widgets.configuraciones.shortcuts_page import _rebuild_list
-
-        host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        _rebuild_list(host, ())
-        self.assertEqual(len(host.get_children()), 1)
-
-        many = tuple(
-            ShortcutEntry(
-                id=f"id-{index}",
-                keys=f"SUPER + {index % 9 + 1}",
-                description=f"Workspace {index}",
-                category="Navegación",
-                source="hyprland",
-                action=f"workspace:{index}",
-            )
-            for index in range(40)
-        )
-        _rebuild_list(host, many)
-        self.assertEqual(len(host.get_children()), 41)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ Window {
     transientParent: null
     flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
     visible: !!state.enabled && CenterApi.connected
-    screen: CenterApi.barScreen
+    LayerShell.Window.screen: CenterApi.barScreen
     width: screen ? screen.width : 1920
     height: state.height || 55
     LayerShell.Window.scope: "shell"

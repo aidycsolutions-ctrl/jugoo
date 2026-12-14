@@ -10,8 +10,10 @@ NotificationToastCard {
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop
+    LayerShell.Window.wantsToBeOnActiveScreen: true
     LayerShell.Window.margins: CenterApi.whisperMargins(note.slot || 0, cardHeight)
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
+    LayerShell.Window.activateOnShow: false
     property bool presentationReported: false
     onVisibleChanged: {
         if (visible && !presentationReported) {
