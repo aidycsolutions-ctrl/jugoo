@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 
 # Theme catalog entry from ``themes/<name>.toml``.
 ACTIVE_THEME = "space"
@@ -122,7 +123,11 @@ TASK_WATCHER_MAX_REMINDERS_PER_OCCURRENCE = 4
 TASK_WATCHER_NOTIFICATION_TIMEOUT_MS = 12000
 TASK_WATCHER_AI_ENABLED = True
 TASK_WATCHER_AI_BINARY = "llama-cli"
-TASK_WATCHER_AI_MODEL_PATH = "~/IA/models/llama-3.1-8b-instruct-q6_k.gguf"
+# Optional local model (llama.cpp). Default: $XDG_DATA_HOME/jugoo/models/.
+TASK_WATCHER_AI_MODEL_PATH = os.path.join(
+    os.environ.get("XDG_DATA_HOME") or "~/.local/share",
+    "jugoo", "models", "llama-3.1-8b-instruct-q6_k.gguf",
+)
 TASK_WATCHER_AI_CONTEXT_SIZE = 1024
 TASK_WATCHER_AI_MAX_TOKENS = 128
 TASK_WATCHER_AI_TIMEOUT_SEC = 15
@@ -147,7 +152,8 @@ TASK_WATCHER_STALE_AFTER_INTERVALS = 3
 # System statistics module. Color steps and the GPU fan start are editable
 # from the Estadísticas settings page; the service reads these live.
 SYSTEM_STATS_UPDATE_INTERVAL = 1
-STATS_DISPLAY_MODE = "detailed"  # detailed | icon | hidden
+# How the bar shows stats: detailed (CPU/RAM/fan) | icon (fan only, data on hover) | hidden.
+STATS_DISPLAY_MODE = "detailed"
 STATS_SECTION_SPACING = 12
 STATS_CPU_BAR_WIDTH = 52
 STATS_CPU_BAR_TEMP_MIN_C = 30.0
@@ -320,8 +326,9 @@ MEDIA_VOLUME_FLUSH_MS = 40
 MEDIA_STRAWBERRY_VOLUME_STEP = 0.05
 
 # Pinned application dock (in-bar; overflow drops below the strip).
-PINNED_APPS_VISIBLE_LIMIT = 10
-PINNED_APPS_MAX = 10
+PINNED_APPS_VISIBLE_LIMIT = 9
+# Apps per ring of the pinned-apps radial; above it the radial grows outward.
+RADIAL_RING_LIMIT = 8
 PINNED_APP_ICON_SIZE = 20
 PINNED_APP_SPACING = 2
 PINNED_OVERFLOW_OFFSET = 4

@@ -69,6 +69,18 @@ _DISPATCHER_LABELS: dict[tuple[str, str], tuple[str, str, ShortcutSource]] = {
     ("bringactivetotop", ""): ("Traer al frente", "Ventanas", "hyprland"),
 }
 
+_LUA_DISPATCHER_RE = re.compile(r"^HL\.Dispatcher\((\w+)\)$")
+_LUA_DISPATCHER_NAMES = {"exec_cmd": "exec", "cycle_next": "cyclenext"}
+_LUA_ONLY_LABELS: dict[str, tuple[str, str]] = {
+    "focus": ("Mover foco", "Navegación"),
+    "move": ("Mover ventana", "Ventanas"),
+    "resize": ("Redimensionar ventana", "Ventanas"),
+    "float": ("Alternar flotante", "Ventanas"),
+    "toggle_special": ("Workspace especial", "Navegación"),
+    "layout": ("Cambiar layout", "Ventanas"),
+    "cyclenext": ("Siguiente ventana", "Navegación"),
+}
+
 # Matched via classify_bind for hyprctl keyword layout toggles (arg may vary).
 _LAYOUT_TOGGLE_HINTS: dict[str, tuple[str, str]] = {
     "dwindle": ("Dividir pantallas (dwindle)", "Ventanas"),
@@ -120,6 +132,14 @@ def classify_bind(
     """
     disp = (dispatcher or "").strip()
     raw_arg = (arg or "").strip()
+    # Lua configs report ``HL.Dispatcher(name)`` and an opaque closure id as arg.
+    lua = _LUA_DISPATCHER_RE.match(disp)
+    if lua is not None:
+        disp = _LUA_DISPATCHER_NAMES.get(lua.group(1), lua.group(1))
+        if raw_arg.isdigit():
+            raw_arg = ""
+    elif disp.startswith("function:"):
+        return "Función de la configuración", "Otros", "hyprland", "lua-function"
     arg_key = raw_arg.split(",", 1)[0].strip()
 
     if disp == "workspace":
@@ -151,7 +171,12 @@ def classify_bind(
             return label, category, source, known_arg or known_disp
 
     if disp == "exec":
+        if not raw_arg:
+            return "Ejecutar comando", "Aplicaciones", "application", "exec"
         return _classify_exec(raw_arg)
+    if disp in _LUA_ONLY_LABELS:
+        label, category = _LUA_ONLY_LABELS[disp]
+        return label, category, "hyprland", disp
 
     # Unknown dispatcher: safe truncated representation.
     safe = _safe_summary(disp, raw_arg)

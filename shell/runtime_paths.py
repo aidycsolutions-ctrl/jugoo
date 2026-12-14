@@ -92,7 +92,7 @@ def desktop_icons_path() -> Path:
 
 
 def user_app_shortcuts_path() -> Path:
-    """User-managed application keybinds (JSON source of truth)."""
+    """User shortcuts (JSON source of truth; the Hyprland Lua file is generated)."""
     return xdg_data_dir() / "user-app-shortcuts.json"
 
 

@@ -120,28 +120,55 @@ Window {
             Row {
                 id: status
                 anchors.centerIn: parent; spacing: 2
+                // Sound: left click = notifications, right click = volume slider.
                 Item {
                     id: soundControl
-                    width: volumeHover.hovered ? 152 : 28; height: 49
-                    Behavior on width { NumberAnimation { duration: 140 } }
-                    HoverHandler { id: volumeHover }
+                    property bool volumeOpen: false
+                    readonly property int volume: win.state.sound ? win.state.sound.volume || 0 : 0
+                    width: volumeOpen ? 150 : 26; height: 49
+                    clip: true
+                    Behavior on width { enabled: Theme.animations; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    function close() { volumeOpen = false; volumeCloseTimer.stop() }
+                    HoverHandler {
+                        id: volumeHover
+                        onHoveredChanged: if (hovered) volumeCloseTimer.stop()
+                                          else if (soundControl.volumeOpen && !volumeSlider.pressed) volumeCloseTimer.restart()
+                    }
+                    Timer { id: volumeCloseTimer; interval: 1800; onTriggered: soundControl.close() }
+                    WheelHandler {
+                        enabled: soundControl.volumeOpen
+                        onWheel: event => {
+                            var step = event.angleDelta.y > 0 ? 5 : event.angleDelta.y < 0 ? -5 : 0
+                            if (step) win.send("volume", "sound", 1, sound.rect(), {value: Math.max(0, Math.min(100, soundControl.volume + step))})
+                        }
+                    }
                     BarButton {
-                        id: sound; anchors.left: parent.left; width: 28; height: 49
-                        radius: 0; iconSize: 17; bar: win; target: "sound"
+                        // Anchored right: the slider unfolds to the left and the icon stays under the cursor.
+                        id: sound; anchors.right: parent.right; radius: 0; width: 26; height: 49; iconSize: 17; bar: win; target: "sound"
                         icon: win.state.sound ? win.state.sound.icon || "" : ""
                         badge: win.state.sound ? win.state.sound.unread || 0 : 0
-                        tooltip: "Sonido y notificaciones"
+                        tooltip: soundControl.volumeOpen ? "" : "Sonido y notificaciones · clic derecho: volumen"
                         ink: win.state.sound && win.state.sound.paused ? Theme.c("warning") : win.state.sound && win.state.sound.muted ? Theme.c("error") : Theme.c("primary")
+                        localRightClick: true
+                        onRightClicked: {
+                            soundControl.volumeOpen = !soundControl.volumeOpen
+                            if (soundControl.volumeOpen && !volumeHover.hovered) volumeCloseTimer.restart()
+                        }
                     }
                     Slider {
                         id: volumeSlider
-                        anchors.left: sound.right; anchors.right: volumePercent.left
+                        objectName: "bar-volume-slider"
+                        anchors.left: volumePercent.right; anchors.leftMargin: 2
+                        anchors.right: sound.left; anchors.rightMargin: 2
                         anchors.verticalCenter: parent.verticalCenter
+                        // Custom background/handle have no implicit size: without this the slider is 0px tall and unclickable.
+                        height: 24
                         from: 0; to: 100; stepSize: 1
-                        visible: volumeHover.hovered
-                        opacity: visible ? 1 : 0
-                        enabled: visible
-                        onValueChanged: if (pressed) win.send("volume", "sound", 1, sound.rect(), {value: Math.round(value)})
+                        enabled: soundControl.volumeOpen
+                        opacity: soundControl.volumeOpen ? 1 : 0
+                        Behavior on opacity { enabled: Theme.animations; NumberAnimation { duration: 120 } }
+                        onMoved: win.send("volume", "sound", 1, sound.rect(), {value: Math.round(value)})
+                        onPressedChanged: if (!pressed && !volumeHover.hovered) volumeCloseTimer.restart()
                         background: Rectangle {
                             x: volumeSlider.leftPadding; y: volumeSlider.topPadding + volumeSlider.availableHeight / 2 - height / 2
                             width: volumeSlider.availableWidth; height: 4; radius: 2
@@ -157,16 +184,14 @@ Window {
                     }
                     Text {
                         id: volumePercent
-                        anchors.right: parent.right; anchors.rightMargin: 4
+                        anchors.left: parent.left; anchors.leftMargin: 4
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: volumeHover.hovered
+                        width: 30; horizontalAlignment: Text.AlignRight
+                        opacity: volumeSlider.opacity
                         text: Math.round(volumeSlider.value) + "%"
-                        color: Theme.c("text_muted")
-                        font.pixelSize: 10
-                        width: 31
-                        horizontalAlignment: Text.AlignRight
+                        color: Theme.c("text_muted"); font.pixelSize: 10
                     }
-                    Binding { target: volumeSlider; property: "value"; value: win.state.sound ? win.state.sound.volume || 0 : 0; when: !volumeSlider.pressed }
+                    Binding { target: volumeSlider; property: "value"; value: soundControl.volume; when: !volumeSlider.pressed }
                 }
                 BarButton { id: network; radius: 0; bar: win; target: "network"; visible: !!icon; width: visible ? 26 : 0; height: 49; iconSize: 17; icon: win.state.network ? win.state.network.icon || "" : ""; tooltip: win.state.network ? win.state.network.tooltip || "" : ""
                     ink: Theme.networkInk(win.state.network ? win.state.network.state : "")

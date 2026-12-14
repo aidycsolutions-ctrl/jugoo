@@ -1,7 +1,10 @@
-"""User-managed application shortcuts (JSON source of truth).
+"""User-managed shortcuts (JSON source of truth in ``$XDG_DATA_HOME``).
 
-Hyprland receives a synced managed bind block; the compositor is never asked to
-execute arbitrary text from the settings UI beyond ``gtk-launch <desktop-id>``.
+Each shortcut launches an installed app (``kind="app"``, via ``gtk-launch``), a
+file (``kind="file"``: script/binary, see ``command_for_file``) or a command
+(``kind="command"``). They are written to a generated Hyprland Lua file (see
+``hypr_sync``) that lives outside any repo. Entries saved by older Jugoo builds
+(only ``app_id``) still load as ``kind="app"``.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from .keys import format_conf_keys, keys_signature
 _STORE_VERSION = 1
 _MAX_SHORTCUTS = 64
 _VALID_MODS = frozenset({"SUPER", "CTRL", "ALT", "SHIFT"})
+KINDS = ("app", "file", "command")
 # Hyprland conf key token (letters, digits, named keys).
 _KEY_TOKEN_RE = re.compile(r"^[A-Za-z0-9_]+$|^[0-9]$|^Return$|^Space$|^Escape$|^Tab$|^period$|^comma$")
 
@@ -38,7 +42,6 @@ PROTECTED_KEY_SIGNATURES: frozenset[str] = frozenset(
         "SUPER+SPACE",
         "SUPER+ENTER",
         "SUPER+E",  # existing file manager bind in the stock conf
-        "SUPER+I",  # voice listen (jugoo action listen)
         "F1",  # music volume down
         "F2",  # music volume up
         "F3",  # music mute toggle
@@ -50,13 +53,26 @@ PROTECTED_KEY_SIGNATURES: frozenset[str] = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class UserAppShortcut:
-    """One user-defined application keybind."""
+    """One user-defined keybind (app, file or command)."""
 
     id: str
-    app_id: str
-    app_name: str
+    app_id: str  # desktop id for kind="app"; "" otherwise
+    app_name: str  # display name
     mods: tuple[str, ...]
-    key: str  # Hyprland conf key token (e.g. B, Return, Space)
+    key: str  # Hyprland key token (e.g. B, Return, Space)
+    kind: str = "app"
+    command: str = ""  # shell command for kind="file"/"command"
+
+    @property
+    def target_label(self) -> str:
+        return self.app_id if self.kind == "app" else self.command
+
+    @property
+    def exec_command(self) -> str:
+        """What Hyprland runs (through /bin/sh) when the chord is pressed."""
+        if self.kind == "app":
+            return f"gtk-launch {normalize_desktop_id(self.app_id)}"
+        return self.command
 
     @property
     def keys_display(self) -> str:
@@ -69,17 +85,18 @@ class UserAppShortcut:
     def to_dict(self) -> dict[str, object]:
         return {
             "id": self.id,
+            "kind": self.kind,
             "app_id": self.app_id,
             "app_name": self.app_name,
+            "command": self.command,
             "mods": list(self.mods),
             "key": self.key,
         }
 
-    def hypr_bind_line(self) -> str:
-        """Conf line that launches the desktop app via gtk-launch (never raw shell)."""
-        mods = " ".join(self.mods) if self.mods else "SUPER"
-        app = normalize_desktop_id(self.app_id)
-        return f"bind = {mods}, {self.key}, exec, gtk-launch {app}"
+    def lua_chord(self) -> str:
+        """Hyprland Lua chord, e.g. ``SUPER + ALT + B``."""
+        names = {"CTRL": "CONTROL"}  # spelling used across the Lua config
+        return " + ".join((*(names.get(mod, mod) for mod in self.mods), self.key))
 
 
 def new_shortcut_id() -> str:
@@ -130,11 +147,15 @@ def shortcut_from_dict(raw: object) -> UserAppShortcut | None:
     if not isinstance(raw, dict):
         return None
     ident = str(raw.get("id") or "").strip()
-    app_id = normalize_desktop_id(str(raw.get("app_id") or ""))
-    app_name = str(raw.get("app_name") or "").strip() or app_id
+    kind = str(raw.get("kind") or "app")
+    app_id = normalize_desktop_id(str(raw.get("app_id") or "")) if kind == "app" else ""
+    command = str(raw.get("command") or "").strip() if kind != "app" else ""
+    app_name = str(raw.get("app_name") or "").strip() or app_id or command
     mods = normalize_mods(tuple(raw.get("mods") or ()))
     key = normalize_hypr_key(str(raw.get("key") or ""))
-    if not ident or not app_id or not mods or not key:
+    if kind not in KINDS or not ident or not mods or not key:
+        return None
+    if not (app_id if kind == "app" else command) or "\n" in command:
         return None
     if not _KEY_TOKEN_RE.match(key) and len(key) != 1:
         # Allow single printable keys already normalized.
@@ -146,6 +167,8 @@ def shortcut_from_dict(raw: object) -> UserAppShortcut | None:
         app_name=app_name,
         mods=mods,
         key=key,
+        kind=kind,
+        command=command,
     )
 
 
@@ -207,7 +230,7 @@ def validate_chord(mods: tuple[str, ...], key: str) -> str | None:
     if not normalized_key:
         return "Se requiere una tecla."
     if SUPER_REQUIRED and "SUPER" not in normalized_mods:
-        return "Los atajos de aplicación deben incluir SUPER."
+        return "Los atajos personalizados deben incluir SUPER."
     display = format_conf_keys(" ".join(normalized_mods), normalized_key)
     signature = keys_signature(display)
     if signature in PROTECTED_KEY_SIGNATURES:

@@ -81,46 +81,34 @@ def merge_user_app_shortcuts(
     *,
     user_path: Path | None = None,
 ) -> tuple[ShortcutEntry, ...]:
-    """Overlay JSON-managed app shortcuts onto the display catalog.
+    """Overlay JSON-managed user shortcuts onto the display catalog.
 
-    Hyprland ``gtk-launch`` binds that match a managed chord are replaced by the
-    richer user entry (editable metadata). Other binds are unchanged.
+    The live Hyprland bind for a managed chord is replaced by the richer user
+    entry (editable metadata). Other binds are unchanged.
     """
     user_items = load_user_app_shortcuts(user_path)
     if not user_items:
         return entries
 
     user_by_sig = {item.signature: item for item in user_items}
-    kept: list[ShortcutEntry] = []
-    for entry in entries:
-        signature = keys_signature(entry.keys)
-        if signature in user_by_sig:
-            continue
-        # Drop raw gtk-launch rows that belong to managed apps even if keys differ.
-        if entry.raw_dispatcher == "exec" and "gtk-launch" in (entry.raw_arg or ""):
-            arg = (entry.raw_arg or "").casefold()
-            if any(item.app_id.casefold() in arg for item in user_items):
-                # Only skip when the chord is also managed; otherwise keep.
-                if signature in user_by_sig:
-                    continue
-        kept.append(entry)
-
+    kept = [entry for entry in entries if keys_signature(entry.keys) not in user_by_sig]
     for item in user_items:
         kept.append(
             ShortcutEntry(
                 id=f"user-app:{item.id}",
                 keys=item.keys_display,
-                description=item.app_name or item.app_id,
+                description=item.app_name or item.target_label,
                 category="Aplicaciones",
                 source="application",
-                action=item.app_id,
+                action=item.target_label,
                 raw_dispatcher="exec",
-                raw_arg=f"gtk-launch {item.app_id}",
-                note="Gestionable · atajo de aplicación",
+                raw_arg=item.exec_command,
+                note="Atajo personalizado",
                 editable=True,
             )
         )
     return tuple(kept)
+
 
 def merge_monocle_stack_pairs(
     entries: tuple[ShortcutEntry, ...],

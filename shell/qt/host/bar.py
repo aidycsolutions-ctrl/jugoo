@@ -209,13 +209,13 @@ class QtBarHost:
         bluetooth = shell.bluetooth_service.snapshot
         system_volume = shell.audio_service.snapshot.system_volume
         stats = getattr(shell.stats_widget, "_last_stats", None)
-        stat = {"display_mode": shell.settings_manager.get("estadisticas.display_mode") or config.STATS_DISPLAY_MODE}
+        stat = {"display_mode": str(getattr(config, "STATS_DISPLAY_MODE", "detailed") or "detailed")}
         if stats:
-            stat.update({"cpu": stats.cpu.usage_percent, "temperature": stats.cpu.temperature_c,
+            stat |= {"cpu": stats.cpu.usage_percent, "temperature": stats.cpu.temperature_c,
                     "cpu_level": stats.cpu.temperature_level,
                     "cpu_fill": shell.stats_widget._temperature_bar_width(stats.cpu.temperature_c) / config.STATS_CPU_BAR_WIDTH, "memory": stats.memory.usage_percent,
                     "used": stats.memory.used_bytes, "gpu_level": stats.gpu.temperature_level,
-                    "fan": stats.gpu.fan_spinning, "gpu_tooltip": shell.stats_widget._gpu_tooltip(stats)})
+                    "fan": stats.gpu.fan_spinning, "gpu_tooltip": shell.stats_widget._gpu_tooltip(stats)}
         cat = shell.keyboard_cat_widget
         cat_file = f"keyboard_frame{cat._frame_index + 1}.svg" if cat._typing else "keyboard_standy.svg"
         icon_name = audio_output_icon_name(system_volume)
@@ -336,10 +336,7 @@ class QtBarHost:
                 self.bus.emit("workspace_reorder_requested", {"source_workspace": source, "target_workspace": target})
             return {"ok": True}
         if kind == "volume":
-            try:
-                shell.audio_service.set_system_volume(max(0.0, min(1.5, float(payload.get("value", 0)) / 100.0)))
-            except (TypeError, ValueError):
-                pass
+            shell.audio_service.set_system_volume(float(payload["value"]) / 100.0)
             return {"ok": True}
         if kind == "window_icon" and key.startswith("workspace:"):
             address = str(payload.get("address") or "").strip()

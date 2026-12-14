@@ -13,7 +13,7 @@ from pathlib import Path
 HELPER_DEST = Path("/usr/lib/jugoo/jugoo-lid-helper")
 POLICY_DEST = Path("/usr/share/polkit-1/actions/com.jugoo.lid.policy")
 DROPIN = Path("/etc/systemd/logind.conf.d/90-jugoo-lid.conf")
-ALLOWED = {"suspend", "hibernate", "poweroff", "ignore"}
+ALLOWED = {"suspend", "hibernate", "poweroff", "lock", "ignore"}
 
 
 def emit(ok: bool, message: str) -> None:

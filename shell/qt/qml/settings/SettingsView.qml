@@ -12,6 +12,7 @@ Item {
     // Keys rendered by dedicated editors (skip generic SettingRow).
     readonly property var customKeys: ({
         "general.profile_fields_json": true,
+        "general.aplicaciones_inicio_json": true,
         "general.avatar_path": true,
         "general.machine_image_path": true,
         "pantalla.lock_wallpaper_mode": true,
@@ -127,13 +128,14 @@ Item {
                 width: parent.width
                 spacing: 10
 
-                    Loader {
-                        Layout.fillWidth: true
-                        active: root.categoryId === "atajos"
-                        visible: active
-                        height: active && item ? item.implicitHeight : 0
-                        sourceComponent: ShortcutSettings { }
-                    }
+                // —— Atajos ——
+                Loader {
+                    Layout.fillWidth: true
+                    active: root.categoryId === "atajos"
+                    visible: active
+                    height: active && item ? item.implicitHeight : 0
+                    sourceComponent: ShortcutSettings { width: settingsColumn.width }
+                }
 
                 // —— General ——
                 Loader {
@@ -157,6 +159,10 @@ Item {
                         ProfileFieldsEditor {
                             Layout.fillWidth: true
                             value: (root.catalog.values || {})["general.profile_fields_json"] || "[]"
+                        }
+                        StartupAppsEditor {
+                            Layout.fillWidth: true
+                            value: (root.catalog.values || {})["general.aplicaciones_inicio_json"] || "[]"
                         }
                     }
                 }

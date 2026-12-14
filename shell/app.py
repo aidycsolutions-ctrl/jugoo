@@ -60,6 +60,8 @@ from .servicios.movil.remoto.bridge import RemoteDesktopBridge
 from .servicios.movil.remoto.servidor import RemoteControlService
 from .servicios.bluetooth.bluetooth import BluetoothService
 from .servicios.color.attach import attach_color_service, detach_color_service
+from .servicios.sesion.aplicaciones_inicio import launch_startup_apps_once
+from .servicios.sesion.sonido_inicio import play_login_sound_once
 from .servicios.color.modes import color_mode, parse_manual_colors
 from .servicios.multimedia.media import MediaService
 from .servicios.red.network import NetworkService
@@ -74,7 +76,8 @@ from .servicios.sistema.system import SystemStatsService
 from .servicios.bandeja.tray import SystemTrayService
 from .servicios.tareas.briefing import StartupTaskBriefing
 from .servicios.tareas.presencia import TaskWatcherBridge
-from .servicios.tareas.tasks import TasksService
+from .servicios.tareas.aidyc_service import AIDYC_SETTING_KEYS, AIDYC_TASKS_CHANGED, AidycTasksService
+from .servicios.tareas.tasks import TASKS_CHANGED, TasksService
 from .servicios.tareas.vigilancia.sesion import (
     ensure_task_watcher_service,
     stop_task_watcher_service,
@@ -237,6 +240,8 @@ class ShellApplication(Gtk.Window):
         self.tray_service = SystemTrayService()
         self.notification_service = NotificationService(self.event_bus)
         self.tasks_service = TasksService(self.event_bus)
+        # Only syncs at startup / login / Sync; never blocks the UI thread.
+        self.aidyc_tasks = AidycTasksService(self.event_bus, self.settings_manager.get)
         self.task_watcher_bridge = TaskWatcherBridge(self.event_bus)
         self._startup_briefing = StartupTaskBriefing(
             tasks_service=self.tasks_service,
@@ -503,6 +508,12 @@ class ShellApplication(Gtk.Window):
             theme_colors=self._qt_theme_colors,
         )
         self.steam_controller.bind_qt_host(self.qt_center)
+        from .qt.host.tasks import QtTasksPanel
+        self.qt_center.tasks = QtTasksPanel(
+            self.qt_center, self.tasks_service, self.aidyc_tasks, self.settings_manager.get
+        )
+        for event in (TASKS_CHANGED, AIDYC_TASKS_CHANGED):
+            self.event_bus.subscribe(event, self._on_tasks_panel_data_changed)
         from .qt.host.bar import QtBarHost
         self.qt_bar = QtBarHost(self, self.qt_center)
         self.qt_center.bar = self.qt_bar
@@ -518,6 +529,12 @@ class ShellApplication(Gtk.Window):
         self.settings_manager.register_hook("color.chroma", self._apply_color_chroma)
         self.settings_manager.register_hook("color.interval_s", self._apply_color_interval)
         self.settings_manager.register_hook("color.mode", self._apply_color_mode)
+        # Last lid action known to be applied (to revert if pkexec is cancelled).
+        self._lid_applied = str(self.settings_manager.get("pantalla.lid_action"))
+        self._lid_reverting = False
+        self.settings_manager.register_hook("pantalla.lid_action", self._apply_lid_action)
+        for key in AIDYC_SETTING_KEYS:
+            self.settings_manager.register_hook(key, self._on_aidyc_setting_changed)
         self.settings_manager.set_color_restore_hook(self.color_service.restore_base_theme)
 
         self.desktop_icons_layer = DesktopIconsLayer(
@@ -542,7 +559,8 @@ class ShellApplication(Gtk.Window):
                               self.media_service.start, self.phone_service.start,
                               self.remote_service.start, self._sync_audio_visualizer,
                               self.tasks_service.start, self.task_watcher_bridge.start)),
-            ("P3-background", (self._ensure_task_watcher, self._warm_launcher)),
+            ("P3-background", (self._ensure_task_watcher, self._warm_launcher,
+                                self._start_session_extras)),
         )
         self.connect("realize", self._on_startup_realize)
         self.connect("draw", self._on_startup_draw)
@@ -577,6 +595,12 @@ class ShellApplication(Gtk.Window):
         self.qt_bar.start()
         self._sync_keyboard_cat()
 
+    def _start_session_extras(self) -> None:
+        # Runs after P1 loaded the settings, so the persisted values are honoured.
+        play_login_sound_once(bool(self.settings_manager.get("general.sonido_inicio_sesion")))
+        GLib.timeout_add(2500, self._launch_startup_apps)
+        GLib.timeout_add(3000, self._sync_aidyc_tasks_at_startup)
+
     def _warm_launcher(self) -> bool:
         self.applications_controller.warm()
         return False
@@ -601,6 +625,27 @@ class ShellApplication(Gtk.Window):
             _startup_log(f"{phase} complete")
             self._startup_phase += 1
             self._startup_item = 0
+        return False
+
+    def _sync_aidyc_tasks_at_startup(self) -> bool:
+        self.aidyc_tasks.sync()
+        return False
+
+    def _on_aidyc_setting_changed(self, _manager, _definition, _value) -> None:
+        self.aidyc_tasks.invalidate()
+        self._on_tasks_panel_data_changed()
+
+    def _on_tasks_panel_data_changed(self, _payload=None) -> None:
+        panel = getattr(self.qt_center, "tasks", None)
+        if panel is not None:
+            GLib.idle_add(lambda: panel.changed() and False)
+
+    def _launch_startup_apps(self) -> bool:
+        launch_startup_apps_once(
+            self.settings_manager.get("general.aplicaciones_inicio_json"),
+            self.applications,
+            self.applications.run_command,
+        )
         return False
 
     # Public API for keybindings or external triggers
@@ -1044,6 +1089,33 @@ class ShellApplication(Gtk.Window):
 
     def _apply_color_manual(self, _manager: object, _definition: object, value: object) -> None:
         self.color_service.set_manual_colors(parse_manual_colors(str(value or "")))
+
+    def _apply_lid_action(self, manager: object, _definition: object, value: object) -> None:
+        """Write the lid action to logind (pkexec); revert the setting if it fails."""
+        from .servicios.energia.lid import SETTING_KEY, LidActionService
+
+        if self._lid_reverting:
+            return
+        previous = self._lid_applied
+
+        def on_done(result) -> bool:
+            self.notification_service.post(
+                app_name="Jugoo",
+                app_icon="preferences-system-power",
+                summary="Tapa del portátil" if result.ok else "No se cambió la acción de la tapa",
+                body=result.message,
+            )
+            if result.ok:
+                self._lid_applied = str(value)
+            else:
+                self._lid_reverting = True
+                try:
+                    self.settings_manager.set(SETTING_KEY, previous)
+                finally:
+                    self._lid_reverting = False
+            return False
+
+        LidActionService().apply_async(str(value), lambda result: GLib.idle_add(on_done, result))
 
     def _apply_color_mode(self, _manager: object, _definition: object, value: object) -> None:
         self.color_service.set_mode(color_mode(value))
