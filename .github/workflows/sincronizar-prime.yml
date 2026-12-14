@@ -1,0 +1,62 @@
+# Mantiene este fork al día con Jugoo prime (CarlosJGO/jugoo).
+# Cada día fusiona prime/main en main. Si la fusión choca, no toca main y abre
+# (una sola vez) un issue para resolverlo a mano:
+#   git remote add prime https://github.com/CarlosJGO/jugoo.git
+#   git fetch prime && git merge prime/main
+name: Sincronizar con Jugoo prime
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sincronizar-prime
+  cancel-in-progress: false
+
+jobs:
+  sincronizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fusionar prime/main
+        id: fusion
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add prime https://github.com/CarlosJGO/jugoo.git
+          git fetch --no-tags prime main
+          if git merge-base --is-ancestor prime/main HEAD; then
+            echo "Ya está al día con prime."
+            exit 0
+          fi
+          if git merge --no-edit -m "Sincroniza con Jugoo prime" prime/main; then
+            git push origin HEAD:main
+            echo "Fusionado prime/main ($(git rev-parse --short prime/main))."
+          else
+            git diff --name-only --diff-filter=U > conflictos.txt
+            git merge --abort
+            echo "conflicto=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Avisar del conflicto
+        if: steps.fusion.outputs.conflicto == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          titulo="Sincronización con Jugoo prime: hay conflictos"
+          abierto="$(gh issue list --state open --search "\"${titulo}\" in:title" --json number --jq '.[0].number // empty')"
+          cuerpo="$(printf 'La fusión diaria de prime/main (%s) choca en:\n\n%s\n\nResuélvelo localmente:\n\n    git remote add prime https://github.com/CarlosJGO/jugoo.git\n    git fetch prime\n    git merge prime/main\n\nmain no se ha tocado.' "$(git rev-parse --short prime/main)" "$(sed 's/^/- /' conflictos.txt)")"
+          if [ -n "${abierto}" ]; then
+            gh issue comment "${abierto}" --body "${cuerpo}"
+          else
+            gh issue create --title "${titulo}" --body "${cuerpo}"
+          fi
