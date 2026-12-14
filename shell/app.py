@@ -20,11 +20,15 @@ gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell
 
 from .actions import dispatch_action
+from .bar_position import (
+    apply_bar_expand_flags,
+    apply_bar_size_requests,
+    configure_bar_layer_shell,
+)
 from .config import (
     ACTIVE_THEME,
     HYPRLAND_THEME_EXPORT_PATH,
     PERSISTENT_WORKSPACES,
-    TOP_MARGIN,
 )
 from .controllers.applications import ApplicationsController
 from .controllers.ai_prompt import AiPromptController
@@ -88,10 +92,13 @@ from .widgets.barra.active_window import ActiveWindowWidget
 from .widgets.barra.bluetooth import BluetoothWidget
 from .widgets.barra.clock import ClockWidget
 from .widgets.barra.ethernet import EthernetWidget
+from .widgets.barra.volume import VolumeWidget
 from .widgets.barra.battery import BatteryWidget
 from .widgets.barra.keyboard_cat import KeyboardCatWidget
 from .widgets.barra.notifications import NotificationsWidget
 from .widgets.barra.phone import PhoneWidget
+from .widgets.barra.applications import ApplicationsMenuWidget
+from .widgets.barra.host_identity import HostIdentityWidget
 from .widgets.barra.pinned_apps import PinnedAppsWidget
 from .widgets.barra.power import PowerWidget
 from .widgets.barra.settings import SettingsWidget
@@ -284,8 +291,6 @@ class ShellApplication(Gtk.Window):
 
         self.layout = ShellLayout()
         monitor = _gdk_monitor()
-        if monitor is not None:
-            self.layout.set_size_request(monitor.get_geometry().width, -1)
 
         # Starfield paints the void; layout modules sit as its child above the stars.
         self._bar_host = StarfieldBackground(
@@ -294,19 +299,17 @@ class ShellApplication(Gtk.Window):
             draw_rim=True,
         )
         self._bar_host.get_style_context().add_class("shell-bar-host")
-        self._bar_host.set_hexpand(True)
-        self._bar_host.set_halign(Gtk.Align.FILL)
         self._bar_host.add(self.layout)
 
         self._overlay = Gtk.Overlay()
-        self._overlay.set_hexpand(True)
-        self._overlay.set_halign(Gtk.Align.FILL)
-        if monitor is not None:
-            self._overlay.set_size_request(monitor.get_geometry().width, -1)
         self._overlay.add(self._bar_host)
         self.add(self._overlay)
-        if monitor is not None:
-            self.set_size_request(monitor.get_geometry().width, -1)
+        for widget in (self.layout, self._bar_host, self._overlay, self):
+            apply_bar_expand_flags(widget)
+        apply_bar_size_requests(
+            (self.layout, self._overlay, self),
+            monitor,
+        )
 
         self.workspace_widget = WorkspaceWidget(self.event_bus)
         self.layout.center.add(self.workspace_widget)
@@ -1071,13 +1074,7 @@ class ShellApplication(Gtk.Window):
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, APP_ID)
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
-        for edge in (
-            GtkLayerShell.Edge.TOP,
-            GtkLayerShell.Edge.LEFT,
-            GtkLayerShell.Edge.RIGHT,
-        ):
-            GtkLayerShell.set_anchor(self, edge, True)
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, TOP_MARGIN)
+        configure_bar_layer_shell(self)
         GtkLayerShell.auto_exclusive_zone_enable(self)
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
         monitor = _gdk_monitor()

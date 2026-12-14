@@ -44,6 +44,24 @@ def estimate_model_vram_bytes(
     return weights + kv + max(0, int(overhead_bytes))
 
 
+def machine_cannot_spare_ram_for_model(
+    model_path: Path,
+    ram_total_bytes: int | None,
+) -> bool:
+    """True when login must not map a large local model.
+
+    An 8 GB PC reports a little under 8 GiB. Loading a multi-gigabyte
+    GGUF then swaps the desktop, so startup feels stuck.
+    """
+    if ram_total_bytes is None or ram_total_bytes > 9663676416:
+        return False
+    try:
+        size = model_path.stat().st_size
+    except OSError:
+        return True
+    return size >= 536870912
+
+
 def evaluate_ai_viability(
     resources: ComputeResources,
     *,
@@ -57,6 +75,8 @@ def evaluate_ai_viability(
     path = model_path if model_path is not None else config.model_file()
     if not path.is_file():
         return AiViability(False, "model_missing")
+    if machine_cannot_spare_ram_for_model(path, resources.ram_total_bytes):
+        return AiViability(False, "ram")
     if not resources.gpu_memory_reliable:
         return AiViability(False, "unreliable")
     estimated = estimate_model_vram_bytes(

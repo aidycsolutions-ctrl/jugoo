@@ -592,10 +592,28 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
         ),
         # —— Barra ——
         SettingDef(
+            key="barra.position",
+            category=CategoryId.BARRA,
+            label="Posición de la barra",
+            description="Borde del monitor donde se coloca la barra Jugoo.",
+            value_type="choice",
+            default=getattr(shell_config, "BAR_POSITION", "top"),
+            config_attr="BAR_POSITION",
+            apply=APPLY_RELOAD,
+            choices=(
+                ("top", "Arriba"),
+                ("bottom", "Abajo"),
+                ("left", "Izquierda"),
+                ("right", "Derecha"),
+            ),
+            tier="A",
+            section="Geometría",
+        ),
+        SettingDef(
             key="barra.top_margin",
             category=CategoryId.BARRA,
-            label="Margen superior",
-            description="Inset de la barra respecto al borde del monitor.",
+            label="Margen del borde",
+            description="Inset de la barra respecto al borde elegido.",
             value_type="int",
             default=shell_config.TOP_MARGIN,
             config_attr="TOP_MARGIN",
@@ -1813,6 +1831,17 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             tier="C",
             section="AidyC",
             unit="s",
+        ),
+        SettingDef(
+            key="aplicaciones.aidyc_autostart",
+            category=CategoryId.GENERAL,
+            label="Abrir AidyC al iniciar sesión",
+            description="Abre AidyC automáticamente al entrar al escritorio, sin pulsar su icono.",
+            value_type="bool",
+            default=False,
+            apply=APPLY_LIVE,
+            tier="A",
+            section="AidyC",
         ),
     )
 

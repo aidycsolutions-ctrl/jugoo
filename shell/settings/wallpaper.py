@@ -1,10 +1,19 @@
-"""Desktop wallpaper via swaybg (preferred) or hyprpaper — applied from Settings."""
+"""Desktop wallpaper via swaybg (preferred) or hyprpaper — applied from Settings.
+
+AidyCOS overlay: each chosen image gets its own ``current.<hash>.<ext>`` name,
+so picking another picture always changes the stored path (Settings re-applies
+it even when the extension matches) and hyprpaper never serves a cached copy.
+swaybg is swapped by starting the new process first and retiring the old one
+a moment later, so changing the wallpaper does not flash the bare compositor.
+"""
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -21,6 +30,10 @@ FILL_CHOICES = ("crop", "fit", "stretch")
 Which = Callable[[str], str | None]
 PopenFactory = Callable[..., subprocess.Popen]
 HyprctlRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
+Defer = Callable[[float, Callable[[], None]], None]
+
+# Time for the new swaybg surface to map before the old one is closed.
+SWAP_GRACE_SECONDS = 0.6
 
 
 @dataclass(frozen=True)
@@ -44,6 +57,7 @@ class WallpaperService:
         popen: PopenFactory | None = None,
         hyprctl: HyprctlRunner | None = None,
         on_status: Callable[[WallpaperStatus], None] | None = None,
+        defer: Defer | None = None,
     ) -> None:
         self._dest_dir = dest_dir or wallpaper_dir()
         self._pid_file = pid_file or (xdg_runtime_dir() / "wallpaper.pid")
@@ -51,6 +65,7 @@ class WallpaperService:
         self._popen = popen or subprocess.Popen
         self._hyprctl = hyprctl or _default_hyprctl
         self._on_status = on_status
+        self._defer = defer or _defer_in_thread
         self._process: subprocess.Popen | None = None
         self._path = ""
         self._fill: FillMode = "crop"
@@ -105,10 +120,10 @@ class WallpaperService:
                 ),
             )
 
-        self._stop_owned()
         if self._backend == "swaybg":
-            ok, message = self._start_swaybg(installed)
+            ok, message = self._swap_swaybg(installed)
         else:
+            self._stop_owned()
             ok, message = self._start_hyprpaper(installed)
         if ok:
             self._prepare_hyprland_surface()
@@ -131,6 +146,29 @@ class WallpaperService:
         if installed is not None:
             return installed
         return None
+
+    def _swap_swaybg(self, image: Path) -> tuple[bool, str]:
+        """Start the new swaybg, then close the previous one once it is up."""
+        previous = self._process
+        previous_pid = _read_pid(self._pid_file)
+        self._process = None
+        ok, message = self._start_swaybg(image)
+        if not ok:
+            # Keep showing whatever wallpaper was already on screen.
+            self._process = previous
+            return ok, message
+        new_pid = getattr(self._process, "pid", None)
+        previous_own_pid = getattr(previous, "pid", None)
+
+        def retire() -> None:
+            if previous is not None and previous is not self._process:
+                _terminate(previous)
+            if previous_pid is not None and previous_pid not in (new_pid, previous_own_pid):
+                _kill_pid(previous_pid)
+
+        if previous is not None or previous_pid is not None:
+            self._defer(SWAP_GRACE_SECONDS, retire)
+        return ok, message
 
     def _start_swaybg(self, image: Path) -> tuple[bool, str]:
         mode = SWAYBG_MODES.get(self._fill, "fill")
@@ -164,6 +202,8 @@ class WallpaperService:
         if wallpaper.returncode != 0:
             detail = (wallpaper.stderr or wallpaper.stdout or "").strip()
             return False, detail or "hyprpaper no aplicó el fondo"
+        # Free images from earlier choices; each pick has its own path now.
+        self._hyprctl(["hyprpaper", "unload", "unused"])
         if preload.returncode != 0:
             # Preload can fail when the image is already cached; wallpaper succeeded.
             return True, f"hyprpaper → {image.name}"
@@ -223,7 +263,11 @@ def detect_backend(which: Which | None = None) -> BackendName | None:
 
 
 def install_wallpaper(source: Path, dest_dir: Path) -> Path:
-    """Copy ``source`` to ``dest_dir/current.<ext>``, replacing any previous file."""
+    """Copy ``source`` to ``dest_dir/current.<hash>.<ext>`` and drop older copies.
+
+    The name depends on the image content: a different picture always gets a
+    different path, and re-applying the installed copy is a no-op.
+    """
     source = Path(source).expanduser().resolve()
     if not source.is_file():
         raise FileNotFoundError(str(source))
@@ -231,17 +275,34 @@ def install_wallpaper(source: Path, dest_dir: Path) -> Path:
     if suffix not in ALLOWED_SUFFIXES:
         raise ValueError(f"unsupported wallpaper type: {suffix or '(none)'}")
     dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"current{suffix}"
-    if dest.resolve() != source:
-        clear_installed_wallpapers(dest_dir)
-        shutil.copy2(source, dest)
+    if source.parent == dest_dir.resolve() and source.name.startswith("current."):
+        # Already the installed copy (e.g. applied again at startup).
+        clear_installed_wallpapers(dest_dir, keep=source)
+        return dest_dir / source.name
+    dest = dest_dir / f"current.{_content_digest(source)}{suffix}"
+    if not dest.is_file():
+        partial = dest_dir / f".{dest.name}.partial"
+        shutil.copy2(source, partial)
+        os.replace(partial, dest)
+    clear_installed_wallpapers(dest_dir, keep=dest)
     return dest
 
 
-def clear_installed_wallpapers(dest_dir: Path) -> None:
+def _content_digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()[:12]
+
+
+def clear_installed_wallpapers(dest_dir: Path, *, keep: Path | None = None) -> None:
     if not dest_dir.is_dir():
         return
+    kept = keep.resolve() if keep is not None else None
     for path in dest_dir.glob("current.*"):
+        if kept is not None and path.resolve() == kept:
+            continue
         if path.is_file():
             try:
                 path.unlink()
@@ -258,6 +319,12 @@ def current_installed_wallpaper(dest_dir: Path) -> Path | None:
         if path.is_file() and path.suffix.casefold() in ALLOWED_SUFFIXES
     )
     return matches[0] if matches else None
+
+
+def _defer_in_thread(delay: float, callback: Callable[[], None]) -> None:
+    timer = threading.Timer(delay, callback)
+    timer.daemon = True
+    timer.start()
 
 
 def _default_hyprctl(args: list[str]) -> subprocess.CompletedProcess[str]:

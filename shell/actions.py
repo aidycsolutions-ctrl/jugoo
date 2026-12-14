@@ -134,6 +134,14 @@ ACTIONS: tuple[ShellAction, ...] = (
         legacy_flags=("--toggle-notifications",),
     ),
     ShellAction(
+        "wifi",
+        "Toggle the Wi-Fi networks panel (AidyCOS)",
+    ),
+    ShellAction(
+        "bluetooth",
+        "Toggle the Bluetooth devices panel (AidyCOS)",
+    ),
+    ShellAction(
         "session",
         "Toggle session / power menu",
         legacy_flags=("--toggle-session",),
@@ -374,6 +382,8 @@ def dispatch_action(
         "qt-center": lambda: shell.toggle_qt_center(),
         "control-center": lambda: shell.toggle_control_center(),
         "notifications": lambda: shell.toggle_notifications(),
+        "wifi": lambda: shell.control_center_controller.toggle_network_panel(),
+        "bluetooth": lambda: shell.control_center_controller.toggle_bluetooth_panel(),
         "session": lambda: shell.toggle_session(),
         "lock": lambda: shell.lock_session(),
         "suspend": lambda: shell.suspend_session(),

@@ -134,6 +134,11 @@ class VoiceListenController:
             if error:
                 raise RuntimeError(error)
             return
+        if kind == "system":  # AidyCOS: volumen, paneles, cerrar ventanas
+            from ..servicios.voz.aidycos_comandos import run_system_voice_command
+
+            run_system_voice_command(target, self._shell)
+            return
         raise RuntimeError(f"Tipo de comando desconocido: {kind}")
 
     def _notify(self, *, body: str, meta: str, source: str) -> None:

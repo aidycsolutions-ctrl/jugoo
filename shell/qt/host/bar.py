@@ -217,7 +217,12 @@ class QtBarHost:
                     "used": stats.memory.used_bytes, "gpu_level": stats.gpu.temperature_level,
                     "fan": stats.gpu.fan_spinning, "gpu_tooltip": shell.stats_widget._gpu_tooltip(stats)}
         cat = shell.keyboard_cat_widget
-        cat_file = f"keyboard_frame{cat._frame_index + 1}.svg" if cat._typing else "keyboard_standy.svg"
+        cat_active = bool(
+            getattr(cat, "_typing", False)
+            or getattr(cat, "_pressed_codes", ())
+            or getattr(cat, "_burst_left", 0)
+        )
+        cat_file = f"keyboard_frame{cat._frame_index + 1}.svg" if cat_active else "keyboard_standy.svg"
         icon_name = audio_output_icon_name(system_volume)
         tray_items = shell.tray_service.snapshots
         if config.TRAY_STACKED:

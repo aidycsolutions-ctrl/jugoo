@@ -223,7 +223,47 @@ class HyprlandService:
         command_thread.start()
 
     def _focus_window(self, address: str) -> None:
-        self._dispatch("focuswindow", f"address:{address}")
+        # AidyCOS: native focuswindow + alterzorder for dock clicks.
+        # AidyCOS: sequential bringactivetotop after focus.
+        # AidyCOS: dock clicks go through ventanas focus (restore minimized).
+        # Prefer ventanas: restores special:minimizados, toggles minimize when
+        # already focused, and raises floats. Fall back to hyprctl if missing.
+        ventanas = Path.home() / ".config/hypr/scripts/ventanas"
+        if ventanas.is_file():
+            try:
+                subprocess.run(
+                    [str(ventanas), "focus", address],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=3.0,
+                )
+                return
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                pass
+
+        def dispatch(dispatcher: str, argument: str | None = None) -> None:
+            command = ["hyprctl", "dispatch", dispatcher]
+            if argument:
+                command.append(argument)
+            try:
+                subprocess.run(
+                    command,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=2.0,
+                )
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                stderr = ""
+                if isinstance(error, subprocess.CalledProcessError):
+                    stderr = (error.stderr or error.stdout or "").strip()
+                detail = f": {stderr}" if stderr else ""
+                raise HyprlandError(f"could not execute Hyprland dispatch{detail}") from error
+
+        dispatch("focuswindow", f"address:{address}")
+        dispatch("bringactivetotop")
+        dispatch("alterzorder", f"top,address:{address}")
 
     def _on_window_action_requested(self, payload: Any) -> None:
         """Window-manager actions (taskbar toggle, snap, arrange) via ``ventanas``."""

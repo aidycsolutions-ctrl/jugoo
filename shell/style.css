@@ -3927,3 +3927,227 @@ label.steam-card-name {
     color: @shell_text_primary;
     font-size: 12px;
 }
+
+/* AidyCOS: Jugoo assistant card as chat bubbles (messaging-app look, theme colors only). */
+.assistant-card,
+.assistant-card-content,
+box.assistant-card-content,
+box.assistant-card.assistant-chat {
+    padding: 0;
+    min-width: 360px;
+    border-radius: 18px;
+}
+
+box.assistant-card-header,
+box.assistant-chat-header {
+    min-height: 0;
+    padding: 10px 14px 10px 12px;
+    background-color: alpha(@shell_surface_bg_panel, 0.88);
+    border-bottom: 1px solid alpha(@shell_border_strong, 0.45);
+    border-radius: 18px 18px 0 0;
+}
+
+box.assistant-card-avatar {
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 999px;
+    background-color: alpha(@shell_accent, 0.20);
+    border: 1px solid alpha(@shell_accent, 0.45);
+}
+
+image.assistant-card-icon {
+    min-width: 24px;
+    min-height: 24px;
+}
+
+label.assistant-card-title {
+    color: @shell_text_primary;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+label.assistant-card-subtitle {
+    color: @shell_text_secondary;
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 1;
+}
+
+box.assistant-card-presence {
+    min-width: 7px;
+    min-height: 7px;
+    border-radius: 999px;
+    background-color: @shell_success;
+}
+
+label.assistant-card-close {
+    color: @shell_text_secondary;
+    font-size: 12px;
+    padding: 2px 4px;
+    opacity: 0.75;
+}
+
+eventbox#shell-assistant-card:hover label.assistant-card-close {
+    color: @shell_text_primary;
+    opacity: 1;
+}
+
+scrolledwindow.assistant-chat-scroll,
+scrolledwindow.assistant-chat-scroll > viewport,
+viewport.assistant-chat-viewport {
+    background-color: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+box.assistant-chat-thread {
+    padding: 12px 12px 14px 12px;
+}
+
+box.assistant-bubble {
+    padding: 7px 10px 5px 10px;
+    box-shadow: 0 1px 2px alpha(@shell_shadow, 0.65);
+}
+
+box.assistant-bubble-in {
+    margin-right: 36px;
+    background-color: @shell_hover_bg;
+    border: 1px solid alpha(@shell_border_strong, 0.35);
+    border-radius: 4px 14px 14px 14px;
+}
+
+box.assistant-bubble-out {
+    margin-left: 56px;
+    background-color: mix(@shell_accent, @shell_hover_bg, 0.62);
+    border: 1px solid alpha(@shell_accent, 0.55);
+    border-radius: 14px 4px 14px 14px;
+}
+
+label.assistant-bubble-text {
+    color: @shell_text_primary;
+    font-size: 14px;
+    font-weight: 400;
+}
+
+box.assistant-bubble-footer {
+    margin-top: 1px;
+}
+
+label.assistant-bubble-time,
+label.assistant-bubble-origin {
+    color: @shell_text_secondary;
+    font-size: 11px;
+}
+
+label.assistant-bubble-origin {
+    opacity: 0.85;
+}
+
+box.assistant-bubble-out label.assistant-bubble-time {
+    color: alpha(@shell_text_primary, 0.78);
+}
+
+label.assistant-bubble-ticks {
+    color: @shell_info;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+
+/* AidyCOS: force transparent desktop layer over wallpaper (must stay last). */
+window#shell-desktop.desktop-layer,
+window.desktop-layer {
+    background-color: transparent;
+}
+
+eventbox.desktop-icon {
+    background-color: transparent;
+    border-radius: 10px;
+    padding: 4px;
+}
+
+eventbox.desktop-icon:hover,
+eventbox.desktop-icon.selected {
+    background-color: alpha(@shell_accent, 0.18);
+}
+
+label.desktop-icon-label {
+    color: @shell_text_primary;
+    font-size: 11px;
+    text-shadow: 0 1px 2px alpha(@shell_bg, 0.85);
+}
+
+box.settings-desktop-icons {
+    background-color: alpha(@shell_accent, 0.08);
+    border: 1px solid @shell_border_subtle;
+    border-radius: 12px;
+    padding: 10px 12px;
+}
+
+
+/* AidyCOS: applications launcher button on the bar. */
+window#shell box#shell-left > box.applications-menu-widget,
+box.applications-menu-widget {
+    margin-top: 4px;
+    margin-bottom: 4px;
+    padding: 2px 6px;
+}
+
+button.applications-menu-button {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    min-width: 0;
+    min-height: 0;
+    padding: 4px;
+    border-radius: 10px;
+    color: @shell_text_primary;
+}
+
+button.applications-menu-button:hover {
+    background-color: @shell_hover_bg;
+}
+
+
+/* AidyCOS: discreet PC hostname — minimal width so the power button stays put. */
+window#shell box#shell-left > box.host-identity-widget,
+box.host-identity-widget {
+    margin: 0 2px 0 0;
+    padding: 0 2px;
+    min-width: 0;
+    min-height: 0;
+    background-color: transparent;
+    box-shadow: none;
+    border-radius: 0;
+}
+label.host-identity-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0;
+    opacity: 0.7;
+    color: @shell_text_primary;
+}
+
+
+/* AidyCOS: vertical bar (left / right edge). */
+box.shell-bar.shell-bar-vertical {
+    box-shadow:
+        1px 0 0 @shell_glass_highlight,
+        3px 0 10px @shell_shadow_soft;
+}
+
+box.shell-bar.shell-bar-vertical box#shell-center,
+box.shell-bar.shell-bar-vertical box#shell-right {
+    margin-top: 0;
+    margin-bottom: 0;
+    margin-left: 4px;
+    margin-right: 4px;
+}
+
+box.shell-bar.shell-bar-vertical box.shell-module {
+    margin: 3px 0;
+}
+box.control-center-wifi-share {
+    padding: 6px 0;
+}

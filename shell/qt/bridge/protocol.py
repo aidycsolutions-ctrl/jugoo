@@ -316,6 +316,11 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
         else:
             if not isinstance(payload.get("target"), str):
                 raise BridgeError("invalid bar target")
+            if kind == "window_icon" and (
+                not isinstance(payload.get("address"), str)
+                or not 0 < len(payload["address"]) <= 64
+            ):
+                raise BridgeError("invalid bar window address")
             if "rect" in payload and not rect_ok(payload["rect"]):
                 raise BridgeError("invalid bar anchor")
             if "button" in payload and (type(payload["button"]) is not int or payload["button"] not in {1, 2, 3}):

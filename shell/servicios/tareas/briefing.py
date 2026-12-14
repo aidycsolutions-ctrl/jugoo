@@ -579,6 +579,10 @@ class StartupTaskBriefing:
             f"titles={list(facts.pending_titles) + list(facts.overdue_titles)!r} "
             f"urgent={None if facts.most_urgent is None else facts.most_urgent.title!r}"
         )
+        if facts.empty:
+            _briefing_diag("skipped (empty board — no assistant card)")
+            _briefing_diag("END")
+            return "empty"
         previous = facts.previous_message or "(none)"
         _briefing_diag(f"previous: {_clip_diag(previous, limit=240)}")
         if facts.empty:
@@ -759,21 +763,7 @@ class StartupTaskBriefing:
                 f"estimada {viability.estimated_vram_bytes // (1024 * 1024)} MiB"
             )
         suffix = f" ({', '.join(details)})" if details else ""
-
-        # Startup briefing: the VRAM gate uses a conservative full-model estimate
-        # on an 8 GiB card that often sits a few hundred MiB below the estimate
-        # while llama-cli still runs fine. Soft-pass any pure `vram` reject and
-        # let the real llama call (timeout / empty / error) decide fallback.
-        if viability.reason == "vram":
-            free = viability.available_vram_bytes
-            est = viability.estimated_vram_bytes
-            _briefing_diag(
-                "ai_viable: soft-pass vram attempt "
-                f"(est={None if est is None else est // (1024 * 1024)} MiB, "
-                f"free={None if free is None else free // (1024 * 1024)} MiB)"
-            )
-            return True, "ok_vram_soft_attempt"
-
+        # Tight VRAM means the model would spill into RAM. Do not launch it.
         return False, f"{viability.reason}{suffix}"
 
     def _deliver(self, body: str, *, meta: str = "", source: str = "fallback") -> None:

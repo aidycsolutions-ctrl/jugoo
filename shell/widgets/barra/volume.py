@@ -1,4 +1,4 @@
-"""Compact system-volume control for the top bar."""
+"""System-volume control with a click-opened popover."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from ... import config as shell_config
+from ...bar_icons import set_bar_icon
 from ...eventbus import EventBus
 from ...models import AudioSnapshot, SystemVolumeState
 from ...servicios.audio.audio import AUDIO_CHANGED, AudioService
@@ -42,7 +43,7 @@ def _volume_tooltip(state: SystemVolumeState | None) -> str:
 
 
 class VolumeWidget(ShellModule):
-    """Icon + slider for the default sink; click icon to mute."""
+    """Volume button that opens a separate control popover on click."""
 
     def __init__(
         self,
@@ -60,13 +61,15 @@ class VolumeWidget(ShellModule):
         self._mute.set_relief(Gtk.ReliefStyle.NONE)
         self._mute.get_style_context().add_class("volume-mute-button")
         self._mute.set_can_focus(False)
-        self._icon = Gtk.Image.new_from_icon_name(
+        self._icon = Gtk.Image()
+        set_bar_icon(
+            self._icon,
             _volume_icon_name(self._state),
-            Gtk.IconSize.MENU,
+            int(getattr(shell_config, "VOLUME_BAR_ICON_SIZE", 16)),
         )
-        self._icon.set_pixel_size(int(getattr(shell_config, "VOLUME_BAR_ICON_SIZE", 16)))
         self._mute.add(self._icon)
-        self._mute.connect("clicked", self._on_mute_clicked)
+        self._mute.set_tooltip_text("Abrir controles de volumen")
+        self._mute.connect("clicked", self._on_volume_clicked)
 
         initial = 0.0 if self._state is None else self._state.volume
         self._slider = VolumeSlider(initial_volume=initial, on_change=self._on_slider_changed)
@@ -75,8 +78,27 @@ class VolumeWidget(ShellModule):
             -1,
         )
 
+        self._popover = Gtk.Popover.new(self._mute)
+        self._popover.set_position(Gtk.PositionType.BOTTOM)
+        self._popover.get_style_context().add_class("volume-popover")
+        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        controls.get_style_context().add_class("volume-popover-content")
+        self._popup_mute = Gtk.Button(relief=Gtk.ReliefStyle.NONE)
+        self._popup_mute.get_style_context().add_class("volume-popover-mute")
+        self._popup_mute.set_tooltip_text("Silenciar o activar sonido")
+        self._popup_mute_image = Gtk.Image()
+        set_bar_icon(
+            self._popup_mute_image,
+            _volume_icon_name(self._state),
+            int(getattr(shell_config, "VOLUME_BAR_ICON_SIZE", 16)),
+        )
+        self._popup_mute.add(self._popup_mute_image)
+        self._popup_mute.connect("clicked", self._on_mute_clicked)
+        controls.pack_start(self._popup_mute, False, False, 0)
+        controls.pack_start(self._slider, True, True, 0)
+        self._popover.add(controls)
+
         self.pack_start(self._mute, False, False, 0)
-        self.pack_start(self._slider, False, False, 0)
         self.set_tooltip_text(_volume_tooltip(self._state))
         self.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
         self.connect("scroll-event", self._on_scroll)
@@ -93,8 +115,16 @@ class VolumeWidget(ShellModule):
 
     def _apply_state(self, state: SystemVolumeState | None) -> bool:
         self._state = state
-        self._icon.set_from_icon_name(_volume_icon_name(state), Gtk.IconSize.MENU)
-        self._icon.set_pixel_size(int(getattr(shell_config, "VOLUME_BAR_ICON_SIZE", 16)))
+        set_bar_icon(
+            self._icon,
+            _volume_icon_name(state),
+            int(getattr(shell_config, "VOLUME_BAR_ICON_SIZE", 16)),
+        )
+        set_bar_icon(
+            self._popup_mute_image,
+            _volume_icon_name(state),
+            int(getattr(shell_config, "VOLUME_BAR_ICON_SIZE", 16)),
+        )
         if state is not None and not self._slider.is_dragging:
             self._slider.set_volume(0.0 if state.is_muted else state.volume)
         self.set_tooltip_text(_volume_tooltip(state))
@@ -104,6 +134,13 @@ class VolumeWidget(ShellModule):
         else:
             style.remove_class("volume-muted")
         return False
+
+    def _on_volume_clicked(self, *_args) -> None:
+        if self._popover.get_visible():
+            self._popover.popdown()
+        else:
+            self._popover.show_all()
+            self._popover.popup()
 
     def _on_mute_clicked(self, *_args) -> None:
         self._service.toggle_system_mute()

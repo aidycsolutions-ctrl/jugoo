@@ -30,10 +30,20 @@ def match_transcript(
     cleaned = normalize_voice_text(transcript)
     if not cleaned:
         return None
+    # AidyCOS: Reloj (cronómetro, temporizador, alarmas) con números hablados.
+    from .aidycos_reloj import clock_voice_command
+
+    clock = clock_voice_command(cleaned)
+    if clock is not None:
+        return MatchResult(command=clock, phrase=cleaned, score=1.0, transcript=cleaned)
     catalog = commands if commands is not None else build_voice_catalog()
     best: MatchResult | None = None
 
+    from .aidycos_comandos import command_allowed  # AidyCOS
+
     for command in catalog:
+        if not command_allowed(command, cleaned):
+            continue
         for phrase in command.normalized_phrases:
             score = _score_pair(cleaned, phrase)
             if score <= 0:

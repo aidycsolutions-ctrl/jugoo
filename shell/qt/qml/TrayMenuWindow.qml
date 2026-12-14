@@ -17,7 +17,7 @@ Window {
     height: Math.min((screen ? screen.height : 1080) - top - 8, Math.max(50, body.height + 16))
     LayerShell.Window.scope: "shell-tray-menu"
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
-    LayerShell.Window.screen: CenterApi.barScreen
+    screen: CenterApi.barScreen
     LayerShell.Window.anchors: LayerShell.Window.AnchorTop | LayerShell.Window.AnchorLeft
     LayerShell.Window.exclusionZone: -1
     LayerShell.Window.keyboardInteractivity: visible ? LayerShell.Window.KeyboardInteractivityExclusive : LayerShell.Window.KeyboardInteractivityNone

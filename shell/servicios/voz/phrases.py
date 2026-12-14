@@ -226,6 +226,10 @@ def build_voice_catalog(
     Later entries with the same ``id`` replace earlier ones.
     """
     ordered: list[VoiceCommand] = list(builtin_voice_commands())
+    # AidyCOS: installed apps, Wi-Fi/Bluetooth panels, volume, closing windows.
+    from .aidycos_comandos import aidycos_voice_commands_safe
+
+    ordered.extend(aidycos_voice_commands_safe())
     if include_user_shortcuts:
         ordered.extend(commands_from_user_shortcuts())
     ordered.extend(extra)

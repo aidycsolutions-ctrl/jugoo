@@ -1249,9 +1249,32 @@ def window_matches_application(window: Window, application: DesktopApplication) 
     for identity in identities:
         if len(identity) < 4:
             continue
-        if identity in class_key or class_key in identity:
+        if _identity_overlaps(class_key, identity):
             return True
     return False
+
+
+def _contains_as_word(longer: str, shorter: str) -> bool:
+    """``shorter`` inside ``longer`` with no letter/digit glued to either side.
+
+    AidyCOS: ``aidyc`` must not claim ``aidycexplorer`` / ``aidychat`` /
+    ``aidycai`` / ``aidycalc`` (the AidyC dock icon lit up for any of them),
+    while ``org.kde.dolphin`` ↔ ``dolphin`` and ``firefox-esr`` ↔ ``firefox``
+    still match.
+    """
+    start = longer.find(shorter)
+    while start != -1:
+        end = start + len(shorter)
+        before_ok = start == 0 or not longer[start - 1].isalnum()
+        after_ok = end == len(longer) or not longer[end].isalnum()
+        if before_ok and after_ok:
+            return True
+        start = longer.find(shorter, start + 1)
+    return False
+
+
+def _identity_overlaps(class_key: str, identity: str) -> bool:
+    return _contains_as_word(class_key, identity) or _contains_as_word(identity, class_key)
 
 
 def windows_for_application(
@@ -1317,16 +1340,36 @@ def filter_applications(
     return tuple(sorted(matched, key=score))
 
 
-_NEW_WINDOW_FLAGS = ("--new-window", "--new-instance", "-new-window")
+_NEW_WINDOW_FLAGS = ("--new-window", "--new-instance", "-new-window", "--new:", "--new=")
+
+_ONLYOFFICE_KEYS = frozenset(
+    {
+        "aidycos-onlyoffice",
+        "onlyoffice",
+        "desktopeditors",
+        "org.onlyoffice.desktopeditors",
+        "onlyoffice-desktopeditors",
+    }
+)
 
 
 def new_instance_command(application: DesktopApplication) -> str:
     """Best-effort command that asks the app for a fresh window/instance."""
-    if application.new_instance_exec.strip():
-        return application.new_instance_exec.strip()
     command = application.exec_cmd.strip()
+    action = application.new_instance_exec.strip()
+    # An action identical to Exec (Chrome) adds no new-window flag.
+    if action and action != command:
+        return action
     if not command:
         return ""
     if any(flag in command for flag in _NEW_WINDOW_FLAGS) or application.terminal:
         return command
+    keys = {
+        application.id.casefold().strip(),
+        (application.wm_class or "").casefold().strip(),
+    }
+    if application.desktop_path:
+        keys.add(Path(application.desktop_path).stem.casefold())
+    if keys & _ONLYOFFICE_KEYS or any("onlyoffice" in key for key in keys if key):
+        return f"{command} --new:word"
     return f"{command} --new-window"

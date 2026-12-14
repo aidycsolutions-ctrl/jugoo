@@ -47,11 +47,13 @@ PERSISTENT_WORKSPACES: int | None = None
 # Number of consecutive Hyprland workspaces represented by one draggable block.
 WORKSPACES_PER_BLOCK = 3
 
-# Layer-shell top inset. 0 anchors the bar flush with the monitor edge (y=0).
+# Layer-shell edge for the bar: top | bottom | left | right.
+BAR_POSITION = "top"
+# Layer-shell inset on the active edge. 0 anchors flush with the monitor.
 TOP_MARGIN = 0
 
 # Retract the top bar when a floating window intrudes into its strip.
-BAR_RETRACT_ENABLED = True
+BAR_RETRACT_ENABLED = False
 BAR_RETRACT_POLL_MS = 32
 BAR_RETRACT_GAP_PX = 4
 BAR_RETRACT_ANIM_TICK_MS = 16
@@ -87,7 +89,7 @@ ACTIVE_WINDOW_CONTENT_SPACING = 8
 # How long the cava volume % stays “punched” after a change (gamefeel).
 ACTIVE_WINDOW_VOLUME_FLASH_MS = 900
 # Stable pixel width for the active-window block (title length must not affect bar layout).
-ACTIVE_WINDOW_WIDTH = 280
+ACTIVE_WINDOW_WIDTH = 220
 WORKSPACE_VISIBLE_ICON_LIMIT = 4
 WORKSPACE_POPUP_OFFSET = 6
 AUDIO_POLL_INTERVAL_SEC = 0.5
