@@ -282,7 +282,7 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
         return
     if op == "bar.event":
         kind = payload.get("kind")
-        if kind not in {"layout", "click", "enter", "leave", "reorder", "scroll", "volume", "menu_open", "menu_activate", "menu_close", "menu_geometry"}:
+        if kind not in {"layout", "click", "window_icon", "enter", "leave", "reorder", "scroll", "volume", "menu_open", "menu_activate", "menu_close", "menu_geometry"}:
             raise BridgeError("invalid bar event")
         def rect_ok(rect):
             return (isinstance(rect, list) and len(rect) == 4
