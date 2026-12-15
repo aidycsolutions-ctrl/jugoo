@@ -111,6 +111,28 @@ def aidyc_session_path() -> Path:
     return xdg_data_dir() / "aidyc_session.json"
 
 
+def notes_dir() -> Path:
+    """User notes (one JSON per note).
+
+    They live under XDG data, not in the checkout: an installed Jugoo (for
+    example in /opt) is read-only for the user, and writing there failed with
+    "Permiso denegado". Notes from the old ``<checkout>/notas`` are copied once.
+    """
+    from .identity import project_root
+
+    target = xdg_data_dir() / "notas"
+    legacy = project_root() / "notas"
+    try:
+        if legacy.is_dir() and not target.exists():
+            target.mkdir(mode=0o700, parents=True)
+            for path in legacy.glob("*.json"):
+                migrate_legacy_file(target / path.name, path)
+    except OSError:
+        # Best-effort: the notes service creates the directory on first write.
+        pass
+    return target
+
+
 def notification_icons_dir() -> Path:
     return xdg_cache_dir() / "notification-icons"
 

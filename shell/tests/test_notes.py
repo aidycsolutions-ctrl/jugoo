@@ -121,7 +121,7 @@ def test_qml_edit_style_groups_escape_and_flush(tmp_path):
 
 def test_adapter_retains_final_draft_session_but_rejects_old_deletes(tmp_path, monkeypatch):
     from shell.qt.host.notes import QtNotesPanel
-    monkeypatch.setattr('shell.qt.host.notes.project_root', lambda: tmp_path)
+    monkeypatch.setattr('shell.qt.host.notes.notes_dir', lambda: tmp_path/'notas')
     host = SimpleNamespace(_event_bus=EventBus(), _show_generation=1, current_view='notes',
         _visible=True, is_visible=True, _pending_show=None, _server=SimpleNamespace(broadcast=Mock()))
     panel=QtNotesPanel(host)
@@ -204,7 +204,7 @@ def test_group_canvas_packs_every_note_without_overlap(width):
 
 def test_floating_note_survives_panel_close_and_keeps_original(tmp_path,monkeypatch):
     from shell.qt.host.notes import QtNotesPanel
-    monkeypatch.setattr('shell.qt.host.notes.project_root',lambda:tmp_path)
+    monkeypatch.setattr('shell.qt.host.notes.notes_dir',lambda:tmp_path/'notas')
     monkeypatch.setattr('shell.popup_spawn.publish_absolute_spawn',Mock())
     monkeypatch.setattr('shell.window_identity.schedule_hyprland_popup_box',Mock())
     host=SimpleNamespace(_event_bus=EventBus(),_show_generation=4,current_view='notes',_visible=True,
@@ -339,7 +339,7 @@ def test_quick_note_erased_after_autosave_is_discarded(tmp_path):
 
 def test_quick_action_opens_each_window_and_discards_only_empty_new_notes(tmp_path,monkeypatch):
     from shell.qt.host.notes import QtNotesPanel
-    monkeypatch.setattr('shell.qt.host.notes.project_root',lambda:tmp_path)
+    monkeypatch.setattr('shell.qt.host.notes.notes_dir',lambda:tmp_path/'notas')
     monkeypatch.setattr('shell.popup_spawn.publish_absolute_spawn',Mock())
     monkeypatch.setattr('shell.window_identity.schedule_hyprland_popup_box',Mock())
     host=SimpleNamespace(_event_bus=EventBus(),_show_generation=1,current_view='search',_visible=False,
@@ -359,3 +359,18 @@ def test_quick_action_opens_each_window_and_discards_only_empty_new_notes(tmp_pa
         assert len(state['notes'])==1 and state['notes'][0]['text']=='Conservar'
         assert not panel.snapshot()['detached']
     finally:panel.close()
+
+
+def test_notes_live_in_xdg_data_not_in_read_only_install(tmp_path, monkeypatch):
+    from shell import runtime_paths
+    install = tmp_path / 'opt-jugoo'
+    (install / 'notas').mkdir(parents=True)
+    (install / 'notas' / ('a' * 32 + '.json')).write_text('{}', encoding='utf-8')
+    monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path / 'data'))
+    monkeypatch.setattr('shell.identity.project_root', lambda: install)
+    target = runtime_paths.notes_dir()
+    assert target == tmp_path / 'data' / 'waybar-shell' / 'notas'
+    assert (target / ('a' * 32 + '.json')).read_text(encoding='utf-8') == '{}'
+    (install / 'notas' / ('b' * 32 + '.json')).write_text('{}', encoding='utf-8')
+    runtime_paths.notes_dir()
+    assert not (target / ('b' * 32 + '.json')).exists()

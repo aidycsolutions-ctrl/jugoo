@@ -1,7 +1,7 @@
 """Adapt local notes to the shared Qt bridge and overlay lifecycle."""
 from uuid import uuid4
 
-from ...identity import project_root
+from ...runtime_paths import notes_dir
 from ...servicios.notas.service import NotesService, NOTES_CHANGED, clean_note
 from ..bridge.protocol import Message
 
@@ -11,7 +11,7 @@ class QtNotesPanel:
         self.host = host
         self._last_session = -1
         self.detached = {}
-        self.service = NotesService(host._event_bus, project_root() / 'notas')
+        self.service = NotesService(host._event_bus, notes_dir())
         host._event_bus.subscribe(NOTES_CHANGED, self.changed)
 
     def snapshot(self):
