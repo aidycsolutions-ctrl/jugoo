@@ -37,7 +37,7 @@ _EVENTS = (
     "bluetooth_changed", "notifications_changed", "notifications_paused_changed",
     "tasks_changed", "settings_changed", "theme_changed", "workspace_accents_changed",
     "monitor_changed", "keyboard_cat_frame", "task_watcher_heartbeat", "task_watcher_reminder",
-    "task_watcher_ai_reminder",
+    "task_watcher_ai_reminder", "downloads_changed",
 )
 
 
@@ -259,6 +259,7 @@ class QtBarHost:
                 "visualizer_style": config.AUDIO_VISUALIZER_STYLE, "spectrum": self._spectrum,
                 "cat": {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat._typing,
                         "source": (assets_dir() / "cat/keyboard" / cat_file).as_uri()},
+                "downloads": self._downloads_payload(),
                 "tray": tray, "tray_stacked": bool(config.TRAY_STACKED), "stats": stat,
                 # AidyCOS: Wi-Fi or wired (upstream showed only Ethernet, so
                 # laptops on Wi-Fi had no network icon).
@@ -276,6 +277,11 @@ class QtBarHost:
                 "tasks": {"count": shell.tasks_service.snapshot.pending_today_count,
                           "status": shell.tasks_widget.watcher_status}}
 
+    def _downloads_payload(self):
+        service = getattr(self.shell, "descargas_service", None)
+        if service is None or not config.DOWNLOAD_RING_ENABLED:
+            return {"active": False, "percent": None, "segments": [], "tooltip": ""}
+        return service.payload
     def inspect(self):
         return {"state": self.snapshot(), "ready": self.ready, "geometry": self.geometry,
                 "anchors": {key: getattr(widget, "_jugoo_qt_geometry", None) for key, widget in self._anchors.items()},

@@ -63,6 +63,7 @@ from .servicios.movil.kdeconnect import PhoneService
 from .servicios.movil.remoto.bridge import RemoteDesktopBridge
 from .servicios.movil.remoto.servidor import RemoteControlService
 from .servicios.bluetooth.bluetooth import BluetoothService
+from .servicios.descargas import DescargasService
 from .servicios.color.attach import attach_color_service, detach_color_service
 from .servicios.sesion.aplicaciones_inicio import launch_startup_apps_once
 from .servicios.sesion.sonido_inicio import play_login_sound_once
@@ -268,6 +269,7 @@ class ShellApplication(Gtk.Window):
         self.remote_service = RemoteControlService(self.event_bus)
         self.media_service = MediaService(self.event_bus)
         self.keyboard_activity = KeyboardActivityService(self.event_bus)
+        self.descargas_service = DescargasService(self.event_bus)
         self.audio_visualizer = AudioVisualizerService(
             self.event_bus,
             self.media_service,
@@ -536,6 +538,7 @@ class ShellApplication(Gtk.Window):
         self._lid_applied = str(self.settings_manager.get("pantalla.lid_action"))
         self._lid_reverting = False
         self.settings_manager.register_hook("pantalla.lid_action", self._apply_lid_action)
+        self.settings_manager.register_hook("barra.download_ring_enabled", self._sync_descargas)
         for key in AIDYC_SETTING_KEYS:
             self.settings_manager.register_hook(key, self._on_aidyc_setting_changed)
         self.settings_manager.set_color_restore_hook(self.color_service.restore_base_theme)
@@ -600,6 +603,7 @@ class ShellApplication(Gtk.Window):
 
     def _start_session_extras(self) -> None:
         # Runs after P1 loaded the settings, so the persisted values are honoured.
+        self._sync_descargas()
         play_login_sound_once(bool(self.settings_manager.get("general.sonido_inicio_sesion")))
         GLib.timeout_add(2500, self._launch_startup_apps)
         GLib.timeout_add(3000, self._sync_aidyc_tasks_at_startup)
@@ -1059,6 +1063,14 @@ class ShellApplication(Gtk.Window):
         else:
             self.audio_visualizer.stop_sampling()
 
+    def _sync_descargas(self, *_args) -> None:
+        from . import config as shell_config
+
+        if shell_config.DOWNLOAD_RING_ENABLED:
+            self.descargas_service.start()
+        else:
+            self.descargas_service.close()
+
     def _sync_keyboard_cat(self) -> None:
         from . import config as shell_config
 
@@ -1155,6 +1167,7 @@ class ShellApplication(Gtk.Window):
         self.phone_service.close()
         self.remote_service.close()
         self.battery_service.close()
+        self.descargas_service.close()
         self.media_service.close()
         self.audio_visualizer.close()
         self.notification_service.close()
