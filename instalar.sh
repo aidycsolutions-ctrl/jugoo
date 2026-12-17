@@ -118,7 +118,7 @@ else
         libglib2.0-bin libgtk-3-bin desktop-file-utils
         python3-pyqt6 qt6-wayland qml6-module-qtquick qml6-module-qtquick-controls
         qml6-module-qtquick-layouts qml6-module-qtquick-shapes qml6-module-qtquick-window
-        qml6-module-qtquick-templates qml6-module-qtqml-workerscript
+        qml6-module-qtquick-templates qml6-module-qtquick-effects qml6-module-qtqml-workerscript
         layer-shell-qt qml6-module-org-kde-layershell
         qt6-svg-plugins adwaita-icon-theme librsvg2-common
         pipewire pipewire-pulse wireplumber pulseaudio-utils
