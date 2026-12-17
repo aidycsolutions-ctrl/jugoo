@@ -51,3 +51,41 @@ def test_detection_uses_eval_reply_and_env_override(monkeypatch) -> None:
     monkeypatch.setenv("JUGOO_HYPR_CONFIG", "conf")
     assert hypr_compat.hyprland_config_is_lua(lambda _cmd: "ok") is False
     hypr_compat._reset_cache_for_tests()
+
+
+def test_workspace_dispatches_translate() -> None:
+    lua = (
+        'hl.dsp.workspace.toggle_special() hl.dsp.workspace.toggle_special("minimizados") '
+        'hl.dsp.focus({ workspace = "name:gaming" }) '
+        'hl.dsp.window.move({window="address:0xab", workspace="4", follow=false}) '
+        'hl.dsp.window.bring_to_top()'
+    )
+    assert hypr_compat.classic_commands(lua) == (
+        "togglespecialworkspace",
+        "togglespecialworkspace minimizados",
+        "workspace name:gaming",
+        "movetoworkspacesilent 4,address:0xab",
+        "bringactivetotop",
+    )
+
+
+def test_workspace_click_uses_lua_on_lua_session(monkeypatch) -> None:
+    """AidyCOS loads hyprland.lua: an empty workspace click must dispatch Lua,
+    because classic ``workspace N`` fails there (``')' expected``)."""
+    import subprocess
+
+    from shell.servicios.escritorio.hyprland import HyprlandService
+
+    calls: list[list[str]] = []
+    monkeypatch.setattr(subprocess, "run", lambda argv, **_kw: calls.append(argv))
+    monkeypatch.setattr(HyprlandService, "get_visible_special_workspace_names", lambda _self: ())
+    service = HyprlandService.__new__(HyprlandService)
+
+    monkeypatch.setenv("JUGOO_HYPR_CONFIG", "lua")
+    service._dispatch_workspace(3, "3", False)
+    assert calls == [["hyprctl", "dispatch", "hl.dsp.focus({ workspace = 3 })"]]
+
+    calls.clear()
+    monkeypatch.setenv("JUGOO_HYPR_CONFIG", "conf")
+    service._dispatch_workspace(3, "3", False)
+    assert calls == [["hyprctl", "dispatch", "workspace", "3"]]

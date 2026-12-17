@@ -290,7 +290,7 @@ class HyprlandService:
         def worker() -> None:
             try:
                 if workspace_id is not None and workspace_id > 0:
-                    self._dispatch("workspace", str(workspace_id))
+                    self._dispatch_lua(f"hl.dsp.focus({{ workspace = {workspace_id} }})")
                 self._focus_window(address.strip())
             except HyprlandError as error:
                 print(f"shell: {error}")
@@ -327,28 +327,11 @@ class HyprlandService:
             except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 pass
 
-        def dispatch(dispatcher: str, argument: str | None = None) -> None:
-            command = ["hyprctl", "dispatch", dispatcher]
-            if argument:
-                command.append(argument)
-            try:
-                subprocess.run(
-                    command,
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    timeout=2.0,
-                )
-            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-                stderr = ""
-                if isinstance(error, subprocess.CalledProcessError):
-                    stderr = (error.stderr or error.stdout or "").strip()
-                detail = f": {stderr}" if stderr else ""
-                raise HyprlandError(f"could not execute Hyprland dispatch{detail}") from error
-
-        dispatch("focuswindow", f"address:{address}")
-        dispatch("bringactivetotop")
-        dispatch("alterzorder", f"top,address:{address}")
+        escaped_address = address.replace("\\", "\\\\").replace('"', '\\"')
+        window = f'"address:{escaped_address}"'
+        self._dispatch_lua(f"hl.dsp.focus({{ window = {window} }})")
+        self._dispatch_lua("hl.dsp.window.bring_to_top()")
+        self._dispatch_lua(f'hl.dsp.window.alter_zorder({{ window = {window}, mode = "top" }})')
 
     def _on_window_action_requested(self, payload: Any) -> None:
         """Window-manager actions (taskbar toggle, snap, arrange) via ``ventanas``."""
@@ -456,7 +439,14 @@ class HyprlandService:
         )
 
     def _move_window(self, address: str, workspace: int) -> None:
-        self._dispatch("movetoworkspacesilent", f"{workspace},address:{address}")
+        escaped_address = address.replace("\\", "\\\\").replace('"', '\\"')
+        self._dispatch_lua(
+            'hl.dsp.window.move({'
+            f'window="address:{escaped_address}", '
+            f'workspace="{workspace}", '
+            'follow=false'
+            '})'
+        )
 
     def _handle_workspace_requested(self, workspace_id: Any) -> None:
         try:
@@ -836,25 +826,27 @@ class HyprlandService:
         is_special: bool,
     ) -> None:
         if is_special:
-            self._toggle_special_workspace(workspace_name)
+            expression = self._special_workspace_expression(workspace_name)
+            self._dispatch_lua(expression)
             return
 
         if workspace_name and not workspace_name.isdigit() and not workspace_name.startswith("special:"):
-            self._dispatch("workspace", f"name:{workspace_name}")
+            self._dispatch_lua(f'hl.dsp.focus({{ workspace = "name:{workspace_name}" }})')
             return
 
-        # AidyCOS runs a hyprlang (hyprland.conf) session: classic dispatchers only.
         for special_name in self.get_visible_special_workspace_names():
-            self._toggle_special_workspace(special_name)
+            self._dispatch_lua(self._special_workspace_expression(special_name))
 
-        self._dispatch("workspace", workspace_name or str(workspace_id))
+        self._dispatch_lua(f"hl.dsp.focus({{ workspace = {workspace_id} }})")
 
-    def _toggle_special_workspace(self, workspace_name: str | None) -> None:
+    @staticmethod
+    def _special_workspace_expression(workspace_name: str | None) -> str:
         if not workspace_name or workspace_name == "special:special":
-            self._dispatch("togglespecialworkspace")
-            return
-        suffix = workspace_name.split(":", 1)[1] if workspace_name.startswith("special:") else workspace_name
-        self._dispatch("togglespecialworkspace", suffix)
+            return "hl.dsp.workspace.toggle_special()"
+        if workspace_name.startswith("special:"):
+            suffix = workspace_name.split(":", 1)[1]
+            return f'hl.dsp.workspace.toggle_special("{suffix}")'
+        return f'hl.dsp.focus({{ workspace = "{workspace_name}" }})'
 
     def get_visible_special_workspace_names(self) -> tuple[str, ...]:
         try:
@@ -874,10 +866,35 @@ class HyprlandService:
         return workspace_name in self.get_visible_special_workspace_names()
 
     @staticmethod
+    def _dispatch_lua(expression: str) -> None:
+        """Run one of upstream's Lua dispatches.
+
+        AidyCOS sessions load ``hyprland.lua`` now, where ``hyprctl dispatch``
+        evaluates Lua and classic dispatchers fail. A leftover ``hyprland.conf``
+        session gets the classic equivalent through ``hypr_compat``.
+        """
+        from ...hypr_compat import classic_commands, hyprland_config_is_lua
+        from ...window_identity import _hyprland_socket_query
+
+        if hyprland_config_is_lua(_hyprland_socket_query):
+            HyprlandService._run_dispatch(["hyprctl", "dispatch", expression], "Lua")
+            return
+        commands = classic_commands(expression)
+        if not commands:
+            raise HyprlandError(f"no classic dispatch for {expression}")
+        for command in commands:
+            dispatcher, _, argument = command.partition(" ")
+            HyprlandService._dispatch(dispatcher, argument or None)
+
+    @staticmethod
     def _dispatch(dispatcher: str, argument: str | None = None) -> None:
         command = ["hyprctl", "dispatch", dispatcher]
         if argument:
             command.append(argument)
+        HyprlandService._run_dispatch(command, dispatcher)
+
+    @staticmethod
+    def _run_dispatch(command: list[str], label: str) -> None:
         try:
             subprocess.run(
                 command,
@@ -891,7 +908,7 @@ class HyprlandService:
             if isinstance(error, subprocess.CalledProcessError):
                 stderr = (error.stderr or error.stdout or "").strip()
             detail = f": {stderr}" if stderr else ""
-            raise HyprlandError(f"could not execute Hyprland {dispatcher} dispatch{detail}") from error
+            raise HyprlandError(f"could not execute Hyprland {label} dispatch{detail}") from error
 
     @staticmethod
     def _json(command: str) -> Any:
