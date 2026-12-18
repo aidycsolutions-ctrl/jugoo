@@ -63,6 +63,8 @@ _NAMED_WORKSPACE_PRESENTATION = {
     "special:minimizados": ("Minimizados", "window-minimize-symbolic"),
     "special:scratch": ("Scratch", "view-restore-symbolic"),
     "special:special": ("Temporal", "view-dual-symbolic"),
+    # AidyC's own space (AidyCOS, Super+Ctrl+A). The Qt bar draws an "A" button.
+    "special:aidyc": ("AidyC", "aidyc"),
 }
 
 
