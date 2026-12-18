@@ -62,6 +62,7 @@ def test_named_workspace_labels_use_semantic_icons() -> None:
         "Scratch",
         "view-restore-symbolic",
     )
+    assert workspace_presentation("special:aidyc") == ("AidyC", "aidyc")
 
 
 def test_configured_workspace_names_include_music_name_rule(tmp_path: Path) -> None:

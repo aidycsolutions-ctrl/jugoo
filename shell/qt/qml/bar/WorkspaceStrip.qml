@@ -97,6 +97,9 @@ Item {
                 id: cell
                 required property int index
                 property var ws: strip.workspaces[index] || ({icons: []})
+                // AidyC's own space (special:aidyc): an "A" button, not window icons.
+                readonly property bool aidycSpace: ws.name === "special:aidyc"
+                readonly property color tint: ws.accent || (ws.active || ws.special_active ? Theme.c("primary") : Theme.c("text_muted"))
                 width: Math.max(27, icons.width + 10) + (ws.extra > 0 ? 15 : 0) + (ws.id < 1 ? 12 : 0)
                 height: 51
                 radius: 0
@@ -115,20 +118,37 @@ Item {
                 }
                 Item {
                     id: icons
-                    readonly property int count: cell.ws.icons ? cell.ws.icons.length : 0
+                    readonly property int count: !cell.aidycSpace && cell.ws.icons ? cell.ws.icons.length : 0
                     readonly property bool horizontalTriple: count === 3
                     readonly property int columns: horizontalTriple ? count : Math.ceil(count / 2)
-                    width: count ? columns * 21 + (columns - 1) * 3 : 15
+                    width: count ? columns * 21 + (columns - 1) * 3 : (cell.aidycSpace ? 20 : 15)
                     height: 44
                     anchors.centerIn: parent
                     anchors.horizontalCenterOffset: cell.ws.extra > 0 ? -7.5 : 0
                     Image {
                         objectName: "workspace-empty-icon:" + cell.ws.id
-                        visible: cell.ws.name !== "gaming" && (!cell.ws.icons || !cell.ws.icons.length)
+                        visible: !cell.aidycSpace && cell.ws.name !== "gaming" && (!cell.ws.icons || !cell.ws.icons.length)
                         width: visible ? 15 : 0; height: 15
                         anchors.centerIn: parent
                         sourceSize.width: 15; sourceSize.height: 15
                         source: "image://themeIcon/" + (cell.ws.empty_icon || "view-paged-symbolic") + "?tint=" + encodeURIComponent(cell.ws.accent || (cell.ws.active || cell.ws.special_active ? Theme.c("primary") : Theme.c("text_muted")))
+                    }
+                    Rectangle {
+                        objectName: "workspace-aidyc-button:" + cell.ws.id
+                        visible: cell.aidycSpace
+                        anchors.centerIn: parent
+                        width: 20; height: 20
+                        radius: Theme.r(6)
+                        color: Qt.rgba(cell.tint.r, cell.tint.g, cell.tint.b, cell.ws.special_active ? 0.28 : 0.14)
+                        border.width: 1
+                        border.color: cell.tint
+                        Text {
+                            anchors.centerIn: parent
+                            text: "A"
+                            color: cell.tint
+                            font.pixelSize: 13
+                            font.bold: true
+                        }
                     }
                     Item {
                         anchors.centerIn: parent
@@ -158,7 +178,7 @@ Item {
                         }
                     }
                     Repeater {
-                        model: cell.ws.icons ? cell.ws.icons.length : 0
+                        model: icons.count
                         delegate: Image {
                             required property int index
                             property var app: cell.ws.icons[index]
