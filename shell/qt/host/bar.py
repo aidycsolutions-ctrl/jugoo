@@ -56,6 +56,8 @@ class QtBarHost:
                 geo = monitor.get_geometry()
                 self.monitor_origin = (geo.x + geo.width // 2, geo.y + geo.height // 2)
         self.retract = 0
+        self.retract_keep_zone = False
+        self.retract_ms = 0
         self.ready = False
         from .tray_menu import QtTrayMenu
         self.menu = QtTrayMenu(self)
@@ -244,7 +246,7 @@ class QtBarHost:
         self._pixbuf_cache = {key: value for key, value in self._pixbuf_cache.items() if key in current_ids}
         hostname = (socket.gethostname() or "PC").split(".")[0]
         username = getpass.getuser() or "usuario"
-        return {"enabled": True, "theme": self.center._theme_payload(), "height": 55, "top_margin": config.TOP_MARGIN, "retract": self.retract,
+        return {"enabled": True, "theme": self.center._theme_payload(), "height": 55, "top_margin": config.TOP_MARGIN, "retract": self.retract, "retract_keep_zone": self.retract_keep_zone, "retract_ms": self.retract_ms,
                 "hostname": hostname, "host_tooltip": f"{username}@{hostname}",
                 "monitor": self.monitor_name, "monitor_origin": self.monitor_origin, "animations": bool(config.SHELL_ANIMATIONS_ENABLED and (theme is None or theme.animation.enabled)),
                 "opacity": theme.effects.opacity if theme else 1, "starfield": config.STARFIELD_ENABLED, "background": theme.effects.background if theme else "space",
@@ -287,8 +289,18 @@ class QtBarHost:
                 "anchors": {key: getattr(widget, "_jugoo_qt_geometry", None) for key, widget in self._anchors.items()},
                 "menu": self.menu.snapshot()}
 
-    def set_retract(self, pixels):
-        self.retract = max(0, min(55, int(pixels)))
+    def set_retract(self, pixels, keep_zone=False, slide_ms=0):
+        """Target retract; the QML bar eases to it over ``slide_ms``."""
+        retract = max(0, min(55, int(pixels)))
+        keep_zone = bool(keep_zone)
+        if retract == self.retract and keep_zone == self.retract_keep_zone:
+            return
+        if retract != self.retract:
+            # Only a new target picks the slide time: a zone-only update must
+            # not retime a slide already running in QML.
+            self.retract_ms = max(0, int(slide_ms))
+        self.retract = retract
+        self.retract_keep_zone = keep_zone
         self.publish()
 
     def _anchor(self, key):
