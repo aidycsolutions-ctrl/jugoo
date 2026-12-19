@@ -37,7 +37,7 @@ _EVENTS = (
     "bluetooth_changed", "notifications_changed", "notifications_paused_changed",
     "tasks_changed", "settings_changed", "theme_changed", "workspace_accents_changed",
     "monitor_changed", "keyboard_cat_frame", "task_watcher_heartbeat", "task_watcher_reminder",
-    "task_watcher_ai_reminder", "downloads_changed",
+    "task_watcher_ai_reminder", "downloads_changed", "fullscreen_changed", "floating_layout_changed",
 )
 
 
@@ -61,6 +61,8 @@ class QtBarHost:
         self.ready = False
         from .tray_menu import QtTrayMenu
         self.menu = QtTrayMenu(self)
+        from .app_dock import AppDock
+        self.dock = AppDock()
         self._closed = False
         self._source = 0
         self._timer = 0
@@ -262,6 +264,7 @@ class QtBarHost:
                 "cat": {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat._typing,
                         "source": (assets_dir() / "cat/keyboard" / cat_file).as_uri()},
                 "downloads": self._downloads_payload(),
+                "dock": self._dock_payload(workspaces, active.address),
                 "tray": tray, "tray_stacked": bool(config.TRAY_STACKED), "stats": stat,
                 # AidyCOS: Wi-Fi or wired (upstream showed only Ethernet, so
                 # laptops on Wi-Fi had no network icon).
@@ -279,10 +282,16 @@ class QtBarHost:
                 "tasks": {"count": shell.tasks_service.snapshot.pending_today_count,
                           "status": shell.tasks_widget.watcher_status}}
 
+    def _dock_payload(self, workspaces, focused):
+        if not config.APP_DOCK_ENABLED:
+            return {"enabled": False, "fullscreen": False, "apps": []}
+        return {"enabled": True, "top": 55, "fullscreen": self.shell.hyprland.monitor_has_fullscreen(self.monitor_name),
+                "apps": self.dock.apps(workspaces, focused)}
+
     def _downloads_payload(self):
         service = getattr(self.shell, "descargas_service", None)
         if service is None or not config.DOWNLOAD_RING_ENABLED:
-            return {"active": False, "percent": None, "segments": [], "tooltip": ""}
+            return {"active": False, "percent": None, "progress": 0, "cuts": [], "waiting": False, "tooltip": ""}
         return service.payload
     def inspect(self):
         return {"state": self.snapshot(), "ready": self.ready, "geometry": self.geometry,
@@ -346,6 +355,12 @@ class QtBarHost:
             self.shell.hide()
             return {"ok": True}
         key = str(payload.get("target", ""))
+        if kind == "dock":
+            snapshot = self.shell.hyprland.snapshot
+            address = self.dock.target(snapshot.workspaces, key) if snapshot else None
+            if address:
+                self.bus.emit("window_focus_requested", address)
+            return {"ok": True}
         widget = self._anchor(key)
         if widget is not None and payload.get("rect"):
             widget._jugoo_qt_geometry = tuple(payload["rect"])
