@@ -3,27 +3,16 @@
 from __future__ import annotations
 
 from .manager import SettingsManager
-from .schema import CategoryId
+from .schema import CATEGORY_META, EDITOR_ONLY_CATEGORIES, CategoryId
 
 SEARCH_DESTINATION = "__search__"
 
 
 def ordered_categories(manager: SettingsManager) -> tuple[CategoryId, ...]:
-    """Nav order for the settings UI.
+    """Nav order for the settings UI (the order of ``CATEGORY_META``).
 
-    ``CategoryId.ATAJOS`` (AidyCOS) is catalog-free (no SettingDef), so it never
-    appears in ``categories_present()``; insert it once before Avanzado.
+    Editor-only pages such as ATAJOS have no SettingDef, so they never appear
+    in ``categories_present()``.
     """
-    ordered = (CategoryId.GENERAL,) + tuple(
-        category
-        for category in manager.categories_present()
-        if category is not CategoryId.GENERAL
-    )
-    if CategoryId.ATAJOS in ordered:
-        return ordered
-    insert_at = len(ordered)
-    for index, category in enumerate(ordered):
-        if category is CategoryId.AVANZADO:
-            insert_at = index
-            break
-    return ordered[:insert_at] + (CategoryId.ATAJOS,) + ordered[insert_at:]
+    present = set(manager.categories_present()) | set(EDITOR_ONLY_CATEGORIES)
+    return tuple(category for category in CATEGORY_META if category in present)

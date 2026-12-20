@@ -198,7 +198,7 @@ def test_apply_without_backend_keeps_copy(tmp_path: Path) -> None:
 
 def test_catalog_includes_desktop_wallpaper_keys() -> None:
     keys = settings_by_key()
-    assert keys["escritorio.wallpaper_path"].category.value == "tema"
+    assert keys["escritorio.wallpaper_path"].category.value == "pantalla"
     assert keys["escritorio.wallpaper_fill"].choices[0][0] == "crop"
 
 

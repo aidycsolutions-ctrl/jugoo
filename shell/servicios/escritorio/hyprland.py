@@ -14,9 +14,13 @@ import time
 from typing import Any
 
 from ...eventbus import EventBus
+from ...hypr_socket import hypr_query
 from .bar_retract import (
+    WorkspaceKey,
+    active_workspace_names,
     fullscreen_workspace_ids,
     monitor_has_fullscreen,
+    monitor_workspace_name,
     visible_workspace_by_monitor,
 )
 from .ventanas import send_window_action
@@ -53,6 +57,9 @@ class HyprlandError(RuntimeError):
     """Raised when the compositor IPC cannot provide a valid answer."""
 
 
+_TITLES_SETTLE_SEC = 0.15
+
+
 class HyprlandService:
     """Owns one socket listener, the current snapshot, and all Hyprland commands."""
 
@@ -72,8 +79,9 @@ class HyprlandService:
         self._active_workspace_id = 0
         # Bar fullscreen hint: workspaces with a real fullscreen client, and
         # the workspace each monitor is showing.
-        self._fullscreen_workspaces: frozenset[int] = frozenset()
-        self._monitor_workspaces: dict[str, int] = {}
+        self._fullscreen_workspaces: frozenset[WorkspaceKey] = frozenset()
+        self._monitor_workspaces: dict[str, WorkspaceKey] = {}
+        self._monitor_workspace_names: dict[str, str] = {}
         self._stop_event = threading.Event()
         self._socket: socket.socket | None = None
         self._socket_lock = threading.Lock()
@@ -130,6 +138,11 @@ class HyprlandService:
                 self._fullscreen_workspaces,
             )
 
+    def workspace_name_on(self, monitor_name: str) -> str:
+        """Name of the regular workspace ``monitor_name`` shows ('' if unknown)."""
+        with self._snapshot_lock:
+            return monitor_workspace_name(monitor_name, self._monitor_workspace_names)
+
     def _fast_fullscreen_hint(self, payload: str) -> None:
         """React to ``fullscreen>>0`` before the slow full refresh.
 
@@ -150,11 +163,12 @@ class HyprlandService:
 
     def _refresh_monitor_workspaces(self) -> None:
         try:
-            shown = visible_workspace_by_monitor(self._json("monitors"))
+            monitors = self._json("monitors")
         except HyprlandError:
             return
         with self._snapshot_lock:
-            self._monitor_workspaces = shown
+            self._monitor_workspaces = visible_workspace_by_monitor(monitors)
+            self._monitor_workspace_names = active_workspace_names(monitors)
 
     def poll_floating_layout(self) -> tuple[FloatingClient, ...]:
         """Refresh floating client geometry (used while dragging near the bar)."""
@@ -476,7 +490,15 @@ class HyprlandService:
 
     def _read_events(self, event_socket: socket.socket) -> None:
         pending = b""
+        titles_due: float | None = None
         while not self._stop_event.is_set():
+            wait = 1.0
+            if titles_due is not None:
+                wait = titles_due - time.monotonic()
+                if wait <= 0:
+                    titles_due, wait = None, 1.0
+                    self._handle_socket_event("windowtitlev2")
+            event_socket.settimeout(wait)
             try:
                 chunk = event_socket.recv(4096)
             except socket.timeout:
@@ -489,6 +511,15 @@ class HyprlandService:
             for raw_line in lines:
                 event, separator, payload = raw_line.decode("utf-8", errors="replace").partition(">>")
                 if separator:
+                    if event == "windowtitle":
+                        continue  # always followed by windowtitlev2
+                    if event == "windowtitlev2":
+                        # Titles come in bursts (spinners, pages loading): one
+                        # refresh per burst. The focused window's own title
+                        # arrives at once through ``activewindow``.
+                        if titles_due is None:
+                            titles_due = time.monotonic() + _TITLES_SETTLE_SEC
+                        continue
                     if event == "fullscreen":
                         self._fast_fullscreen_hint(payload)
                     self._handle_socket_event(event)
@@ -519,7 +550,6 @@ class HyprlandService:
                 "renameworkspace",
                 "urgent",
                 "changefloatingmode",
-                "windowtitle",
                 "windowtitlev2",
             }:
                 snapshot = self._refresh_full()
@@ -835,14 +865,19 @@ class HyprlandService:
     @staticmethod
     def _json(command: str) -> Any:
         try:
-            completed = subprocess.run(
-                ["hyprctl", "-j", command],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=2.0,
-            )
-            return json.loads(completed.stdout)
+            try:
+                reply = hypr_query(f"j/{command}", timeout=2.0)
+            except TimeoutError:
+                raise  # Hyprland is stuck; hyprctl would only wait again
+            except OSError:
+                reply = subprocess.run(
+                    ["hyprctl", "-j", command],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=2.0,
+                ).stdout
+            return json.loads(reply)
         except (
             OSError,
             subprocess.CalledProcessError,

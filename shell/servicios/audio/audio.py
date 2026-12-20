@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import threading
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
-from ...config import AUDIO_POLL_INTERVAL_SEC
+from ... import config as shell_config
 from ...eventbus import EventBus
 from ...models import (
     AudioDevice,
@@ -27,6 +28,19 @@ WORKSPACE_CHANGED = "workspace_changed"
 WINDOW_OPENED = "window_opened"
 WINDOW_CLOSED = "window_closed"
 _AUDIO_COMMAND_TIMEOUT_SEC = 2.0
+_QUERY_RETRY_SEC = 0.5
+
+# ``pactl subscribe`` facilities that can change the snapshot. ``client`` stays
+# out: every pactl query is itself a client, so it would refresh forever.
+_AUDIO_FACILITIES = frozenset(
+    {"sink", "sink-input", "source", "source-output", "server", "card"}
+)
+
+
+def is_audio_event(line: str) -> bool:
+    """True for ``Event 'change' on sink #69`` style lines that matter here."""
+    facility = line.partition(" on ")[2].split(" ", 1)[0].strip()
+    return facility in _AUDIO_FACILITIES
 
 # Codec / chip nicks that do not identify the listening device for humans.
 _CODEC_LABEL = re.compile(
@@ -229,6 +243,17 @@ def audio_output_icon_name(state: SystemVolumeState | None) -> str:
     return "audio-speakers-symbolic"
 
 
+@dataclass(frozen=True)
+class _PactlState:
+    sinks: list[dict[str, Any]]
+    sources: list[dict[str, Any]]
+    playback: list[dict[str, Any]]
+    capture: list[dict[str, Any]]
+    default_sink: str
+    # Only read when pactl gave no volume (pipewire-pulse down, PipeWire alive).
+    wpctl_volume: SystemVolumeState | None = None
+
+
 class AudioService:
     """Monitors audio streams and maps them to workspaces using EventBus snapshot events."""
 
@@ -238,7 +263,11 @@ class AudioService:
         self._snapshot_lock = threading.RLock()
         self._refresh_lock = threading.RLock()
         self._hyprland_windows: tuple[Window, ...] = ()
+        # Last pactl reply; window changes are mapped onto it without asking again.
+        self._pactl_state: _PactlState | None = None
         self._stop_event = threading.Event()
+        self._wake = threading.Event()
+        self._query_failed = False
         self._thread: threading.Thread | None = None
         self._subscribe_thread: threading.Thread | None = None
         self._subscribe_process: subprocess.Popen[str] | None = None
@@ -282,6 +311,7 @@ class AudioService:
 
     def close(self) -> None:
         self._stop_event.set()
+        self._wake.set()
         process = self._subscribe_process
         self._subscribe_process = None
         if process is not None:
@@ -367,7 +397,7 @@ class AudioService:
 
             vol_pct = f"{int(volume * 100)}%"
             if stream_kind == "capture":
-                command = ["pactl", "set-source-input-volume", str(stream_id), vol_pct]
+                command = ["pactl", "set-source-output-volume", str(stream_id), vol_pct]
             else:
                 command = ["pactl", "set-sink-input-volume", str(stream_id), vol_pct]
             succeeded = self._run_command(command)
@@ -427,7 +457,7 @@ class AudioService:
 
         def _exec_toggle() -> None:
             if stream_kind == "capture":
-                command = ["pactl", "set-source-input-mute", str(stream_id), "toggle"]
+                command = ["pactl", "set-source-output-mute", str(stream_id), "toggle"]
             else:
                 command = ["pactl", "set-sink-input-mute", str(stream_id), "toggle"]
             if self._run_command(command) and not self._stop_event.is_set():
@@ -446,7 +476,7 @@ class AudioService:
     def set_capture_source(self, stream_id: str, source_id: str) -> None:
         """Route a capture stream to a different input device."""
         def _exec_move() -> None:
-            if self._run_command(["pactl", "move-source-input", str(stream_id), str(source_id)]):
+            if self._run_command(["pactl", "move-source-output", str(stream_id), str(source_id)]):
                 self.refresh()
 
         self._start_operation("audio-move-capture", _exec_move)
@@ -464,19 +494,38 @@ class AudioService:
             windows: list[Window] = []
             for ws in payload.workspaces:
                 windows.extend(ws.windows)
+            if tuple(windows) == self._hyprland_windows:
+                return
             self._hyprland_windows = tuple(windows)
+            # Windows only decide where each stream is shown. Changes in the
+            # streams themselves arrive through ``pactl subscribe``.
+            with self._refresh_lock:
+                if self._pactl_state is not None:
+                    self._publish(self._pactl_state)
+                    return
             self._refresh_audio()
 
     def _monitor_loop(self) -> None:
+        """Refresh when an event wakes it; the timeout is only a safety net.
+
+        Events that land during a refresh leave ``_wake`` set, so a burst ends
+        in one extra refresh with the final state instead of one per event.
+        """
         while not self._stop_event.is_set():
+            self._wake.clear()
+            succeeded = False
             try:
-                self._refresh_audio()
+                succeeded = self._refresh_audio()
             except Exception as err:
                 print(f"shell (audio service): {err}")
-            self._stop_event.wait(AUDIO_POLL_INTERVAL_SEC)
+            if succeeded:
+                self._wake.wait(max(1.0, float(shell_config.AUDIO_POLL_INTERVAL_SEC)))
+            else:
+                # No event announces that a failed query would work again.
+                self._stop_event.wait(_QUERY_RETRY_SEC)
 
     def _subscribe_loop(self) -> None:
-        """Wake a refresh when Pulse/PipeWire reports sink or server changes."""
+        """Wake the monitor when Pulse/PipeWire reports device or stream changes."""
         while not self._stop_event.is_set():
             try:
                 process = subprocess.Popen(
@@ -484,10 +533,12 @@ class AudioService:
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
                     text=True,
+                    env={**os.environ, "LC_ALL": "C"},  # the lines are translated
                 )
             except OSError:
                 return
             self._subscribe_process = process
+            self._wake.set()  # changes while there was no subscription
             stdout = process.stdout
             if stdout is None:
                 return
@@ -495,12 +546,8 @@ class AudioService:
                 for line in stdout:
                     if self._stop_event.is_set():
                         break
-                    lowered = line.casefold()
-                    if "on sink" in lowered or "on server" in lowered:
-                        try:
-                            self._refresh_audio()
-                        except Exception as err:
-                            print(f"shell (audio service subscribe): {err}")
+                    if is_audio_event(line):
+                        self._wake.set()
             finally:
                 try:
                     process.terminate()
@@ -513,33 +560,45 @@ class AudioService:
                 break
             self._stop_event.wait(1.0)
 
-    def _refresh_audio(self) -> None:
+    def _refresh_audio(self) -> bool:
+        """Rebuild the snapshot; False when some pactl query failed."""
         with self._refresh_lock:
+            self._query_failed = False
             self._refresh_audio_locked()
+            succeeded = not self._query_failed
+        if not succeeded and threading.current_thread() is not self._thread:
+            self._wake.set()  # the monitor retries until it works
+        return succeeded
 
     def _refresh_audio_locked(self) -> None:
-        sinks_raw = self._query_pactl_json("sinks")
-        sources_raw = self._query_pactl_json("sources")
-        output_devices = self._devices_from_sinks(sinks_raw)
-        input_devices = self._devices_from_sources(sources_raw)
+        self._pactl_state = _PactlState(
+            sinks=self._query_pactl_json("sinks"),
+            sources=self._query_pactl_json("sources"),
+            playback=self._query_pactl_json("sink-inputs"),
+            capture=self._query_pactl_json("source-outputs"),
+            default_sink=self._query_default_sink_name(),
+        )
+        if build_system_volume_state(self._pactl_state.sinks, self._pactl_state.default_sink) is None:
+            self._pactl_state = replace(
+                self._pactl_state, wpctl_volume=self._query_system_volume_wpctl()
+            )
+        self._publish(self._pactl_state)
+
+    def _publish(self, state: _PactlState) -> None:
+        output_devices = self._devices_from_sinks(state.sinks)
+        input_devices = self._devices_from_sources(state.sources)
         output_by_id = {device.id: device for device in output_devices}
         input_by_id = {device.id: device for device in input_devices}
 
-        playback_raw = self._query_pactl_json("sink-inputs")
-        capture_raw = self._query_pactl_json("source-inputs")
         mapped_states = self._build_workspace_states(
-            playback_raw,
-            capture_raw,
+            state.playback,
+            state.capture,
             output_by_id,
             input_by_id,
         )
-        system_volume = build_system_volume_state(
-            sinks_raw,
-            self._query_default_sink_name(),
-        )
+        system_volume = build_system_volume_state(state.sinks, state.default_sink)
         if system_volume is None:
-            # pipewire-pulse/pactl may be down while native PipeWire (wpctl) works.
-            system_volume = self._query_system_volume_wpctl()
+            system_volume = state.wpctl_volume
         new_snapshot = AudioSnapshot(
             workspaces_audio=tuple(mapped_states.values()),
             output_devices=tuple(output_devices),
@@ -565,9 +624,12 @@ class AudioService:
                 timeout=1.0,
                 check=False,
             )
-            return result.stdout.strip()
+            if result.returncode == 0:
+                return result.stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
-            return ""
+            pass
+        self._query_failed = True
+        return ""
 
     def _query_system_volume_wpctl(self) -> SystemVolumeState | None:
         """Read default sink volume/mute via wpctl when pactl JSON is unavailable."""
@@ -598,7 +660,8 @@ class AudioService:
                 if isinstance(data, list):
                     return data
         except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
-            return []
+            pass
+        self._query_failed = True
         return []
 
     @staticmethod

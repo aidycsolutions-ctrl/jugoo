@@ -38,10 +38,12 @@ class CenterApi(QObject):
     barMenuJsonChanged = pyqtSignal()
     barJsonChanged = pyqtSignal()
     barSpectrumJsonChanged = pyqtSignal()
+    barLiveJsonChanged = pyqtSignal()
     volumeOsdJsonChanged = pyqtSignal()
     monitorTrialJsonChanged = pyqtSignal()
     dockJsonChanged = pyqtSignal()
     monitorsChanged = pyqtSignal()
+    sddmChanged = pyqtSignal(str)
     notesJsonChanged = pyqtSignal()
     steamJsonChanged = pyqtSignal()
     powerJsonChanged = pyqtSignal()
@@ -91,6 +93,7 @@ class CenterApi(QObject):
         self._bar_json = '{"enabled":false}'
         self._dock_json = "{}"
         self._bar_spectrum_json = '{"visible":false,"bars":[]}'
+        self._bar_live_json = "{}"
         self._volume_osd_json = '{"visible":false}'
         self._monitor_trial: dict[str, Any] = {}
         self._notes_json = "{}"
@@ -248,7 +251,7 @@ class CenterApi(QObject):
         return self._bar_json
 
     def _apply_dock(self, bar):
-        # bar.state llega cada segundo (reloj): solo avisa si cambia lo suyo,
+        # bar.state y bar.live llegan por muchos motivos: solo avisa si cambia lo suyo,
         # para no rehacer los iconos bajo el ratón.
         data = json.dumps(bar.get("dock") or {}, ensure_ascii=False)
         if data != self._dock_json:
@@ -264,6 +267,11 @@ class CenterApi(QObject):
         """Solo la franja izquierda de ``window`` recibe ratón; el resto lo deja pasar."""
         from PyQt6.QtGui import QRegion
         window.setMask(QRegion(0, top, max(1, width), max(1, height)))
+
+    @pyqtProperty(str, notify=barLiveJsonChanged)
+    def barLiveJson(self):
+        """Last ``bar.live``: only the sections that changed (stats, cat, downloads)."""
+        return self._bar_live_json
 
     @pyqtProperty(str, notify=barSpectrumJsonChanged)
     def barSpectrumJson(self):
@@ -735,6 +743,25 @@ class CenterApi(QObject):
             {"path": data.get("path", ""), "name": data.get("name", ""), "command": data.get("command", "")},
             ensure_ascii=False,
         )
+
+    @pyqtSlot(str, str)
+    def pickSound(self, key: str, title: str) -> None:
+        """Host audio chooser; the host saves it and ``settings.changed`` updates the page."""
+        self._safe_request("settings.pick_sound", {"key": key, "title": title or "Seleccionar sonido"})
+
+    @pyqtSlot(str)
+    def previewSound(self, key: str) -> None:
+        self._safe_request("settings.preview_sound", {"key": key})
+
+    @pyqtSlot(result=str)
+    def nightModeStatus(self) -> str:
+        """JSON {ok, message}: what night mode is doing right now."""
+        return json.dumps(self._safe_request("night_mode.status", {}) or {}, ensure_ascii=False)
+
+    @pyqtSlot(str, result=str)
+    def sddmAction(self, kind: str) -> str:
+        """status/apply/restore; JSON state now, ``sddmChanged`` when it finishes."""
+        return json.dumps(self._safe_request("sddm.action", {"kind": kind}) or {}, ensure_ascii=False)
 
     @pyqtSlot(result=str)
     def shortcutsJson(self) -> str:
@@ -1211,6 +1238,9 @@ class CenterApi(QObject):
         if op == "apps.changed":
             self._apply_apps_payload(payload)
             return
+        if op == "sddm.changed":
+            self.sddmChanged.emit(json.dumps(payload, ensure_ascii=False))
+            return
         if op == "settings.changed":
             self._merge_settings_values(payload)
             return
@@ -1237,6 +1267,14 @@ class CenterApi(QObject):
             self._bar_json = json.dumps(payload, ensure_ascii=False)
             self.barJsonChanged.emit()
             self._apply_dock(payload)
+            return
+        if op == "bar.live":
+            if "dock" in payload:
+                self._apply_dock(payload)
+                payload = {key: value for key, value in payload.items() if key != "dock"}
+            if payload:
+                self._bar_live_json = json.dumps(payload, ensure_ascii=False)
+                self.barLiveJsonChanged.emit()
             return
         if op == "bar.spectrum":
             self._bar_spectrum_json = json.dumps(payload, ensure_ascii=False)

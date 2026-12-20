@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import sys
 import threading
 import time
@@ -45,6 +46,7 @@ from .controllers.workspace_interaction import WorkspaceInteractionController
 from .eventbus import EventBus
 from .identity import project_root
 from .layout import ShellLayout
+from .runtime_relaunch import collect_inherited_children
 from .runtime_paths import settings_path
 from .servicios.aplicaciones.applications import ApplicationsService
 from .servicios.steam.launch import SteamGameLauncher
@@ -604,7 +606,10 @@ class ShellApplication(Gtk.Window):
     def _start_session_extras(self) -> None:
         # Runs after P1 loaded the settings, so the persisted values are honoured.
         self._sync_descargas()
-        play_login_sound_once(bool(self.settings_manager.get("general.sonido_inicio_sesion")))
+        play_login_sound_once(
+            bool(self.settings_manager.get("general.sonido_inicio_sesion")),
+            self.settings_manager.get("multimedia.startup_sound_path"),
+        )
         GLib.timeout_add(2500, self._launch_startup_apps)
         GLib.timeout_add(3000, self._sync_aidyc_tasks_at_startup)
 
@@ -775,8 +780,8 @@ class ShellApplication(Gtk.Window):
         """Restart this process through its original entry point."""
         GLib.timeout_add(300, self._exec_shell_again)
 
-    @staticmethod
-    def _exec_shell_again() -> bool:
+    def _exec_shell_again(self) -> bool:
+        self.stop_watcher_processes()
         os.execv(sys.executable, [sys.executable, *sys.argv])
         return False
 
@@ -996,44 +1001,11 @@ class ShellApplication(Gtk.Window):
         self.theme_manager.reload_current()
 
     def apply_sddm_theme(self) -> None:
-        """Kick off SDDM apply off the GTK thread (Polkit must not freeze the shell)."""
-        from gi.repository import GLib
-
-        from .servicios.sddm import SddmService
-
-        service = SddmService()
-
-        def on_done(result) -> bool:
-            print(f"Jugoo SDDM apply: {result.message}", flush=True)
-            return False
-
-        started = service.apply_async(
-            service.settings_snapshot(self.settings_manager.get),
-            lambda result: GLib.idle_add(on_done, result),
-        )
-        if started:
-            print("Jugoo SDDM: aplicando en segundo plano…", flush=True)
-        else:
-            print("Jugoo SDDM: operación ya en curso", flush=True)
+        """Runs off the GTK thread (Polkit must not freeze the shell)."""
+        self.qt_center.sddm.run("apply")
 
     def restore_sddm_theme(self) -> None:
-        from gi.repository import GLib
-
-        from .servicios.sddm import SddmService
-
-        def on_done(result) -> bool:
-            if result.ok:
-                self.settings_manager.set("sddm.enabled", False)
-            print(f"Jugoo SDDM restore: {result.message}", flush=True)
-            return False
-
-        started = SddmService().restore_async(
-            lambda result: GLib.idle_add(on_done, result),
-        )
-        if started:
-            print("Jugoo SDDM: restaurando en segundo plano…", flush=True)
-        else:
-            print("Jugoo SDDM: operación ya en curso", flush=True)
+        self.qt_center.sddm.run("restore")
 
     def _theme_choices(self) -> tuple[tuple[str, str], ...]:
         return tuple(
@@ -1148,6 +1120,19 @@ class ShellApplication(Gtk.Window):
     def _on_bar_allocated(self, _widget: Gtk.Widget, allocation: Gdk.Rectangle) -> None:
         self.color_service.set_bar_inset(int(allocation.height))
 
+    def stop_watcher_processes(self) -> None:
+        """Stop the children that would outlive this process (relaunch, SIGTERM).
+
+        ``pactl subscribe``, ``wl-paste --watch`` and ``pw-cat`` survive it as
+        orphans. This is not the whole ``_on_destroy`` on purpose: that also
+        turns night mode off, and the screen would flash on every relaunch.
+        """
+        for service in (self.audio_visualizer, self.audio_service, self.clipboard_service):
+            try:
+                service.close()
+            except Exception as error:
+                print(f"shell: {type(service).__name__} did not close: {error}")
+
     def _on_destroy(self, *_args) -> None:
         # No service may enqueue UI work once destruction starts.
         # Color closes first: it still needs the theme manager's restore path
@@ -1203,6 +1188,7 @@ class ShellGtkApplication(Gtk.Application):
 
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
+        GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, self._on_sigterm)
         from .actions import ACTIONS
 
         for action in ACTIONS:
@@ -1217,6 +1203,14 @@ class ShellGtkApplication(Gtk.Application):
                 legacy = Gio.SimpleAction.new(legacy_name, None)
                 legacy.connect("activate", self._on_named_action, action.name)
                 self.add_action(legacy)
+
+    def _on_sigterm(self) -> bool:
+        """Leave no orphans, then die from the signal as if it was not handled."""
+        if self._shell_window is not None:
+            self._shell_window.stop_watcher_processes()
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        os.kill(os.getpid(), signal.SIGTERM)
+        return False
 
     def do_activate(self) -> None:
         if self._shell_window is None:
@@ -1318,6 +1312,7 @@ def main() -> None:
     except OSError as error:
         print(f"Jugoo startup: could not initialize log: {error}", flush=True)
     _startup_log("process entry")
+    collect_inherited_children()
     init_window_identity()
     app = ShellGtkApplication()
     raise SystemExit(app.run(sys.argv))

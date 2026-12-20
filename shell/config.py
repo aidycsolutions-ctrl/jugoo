@@ -54,6 +54,8 @@ TOP_MARGIN = 0
 
 # Retract the top bar when a floating window intrudes into its strip.
 BAR_RETRACT_ENABLED = False
+# The bar never shows on these workspaces, whatever is open there.
+BAR_HIDDEN_WORKSPACES = ("gaming",)
 BAR_RETRACT_POLL_MS = 32
 BAR_RETRACT_GAP_PX = 4
 BAR_RETRACT_ANIM_TICK_MS = 16
@@ -96,7 +98,8 @@ ACTIVE_WINDOW_VOLUME_FLASH_MS = 900
 ACTIVE_WINDOW_WIDTH = 220
 WORKSPACE_VISIBLE_ICON_LIMIT = 4
 WORKSPACE_POPUP_OFFSET = 6
-AUDIO_POLL_INTERVAL_SEC = 0.5
+# Audio refreshes on `pactl subscribe` events; this is only the safety re-check.
+AUDIO_POLL_INTERVAL_SEC = 30.0
 
 # Clock display formats (strftime).
 CLOCK_TIME_FORMAT = "%I:%M %p"
@@ -295,6 +298,8 @@ NOTIFICATIONS_GROUPING_EXCEPTIONS = ""
 # Sound (non-blocking; shell works without the file).
 NOTIFICATIONS_SOUND_ENABLED = True
 NOTIFICATIONS_SOUND_PATH = "assets/notification.ogg"
+# File chosen in Settings; empty = the one above.
+NOTIFICATIONS_SOUND_CUSTOM_PATH = ""
 NOTIFICATIONS_SOUND_MAX_EXECUTIONS_PER_WINDOW = 3
 NOTIFICATIONS_SOUND_WINDOW_SECONDS = 60
 NOTIFICATIONS_SOUND_BLOCK_DURATION_SECONDS = 60

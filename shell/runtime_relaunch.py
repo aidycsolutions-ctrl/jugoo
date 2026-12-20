@@ -36,3 +36,21 @@ def relaunch_shell() -> None:
     )
     # Hard exit so the Wayland connection drops before the child starts.
     os._exit(0)
+
+
+def collect_inherited_children() -> None:
+    """Let GLib reap the children this process already had when it started.
+
+    ``ShellApplication.restart_shell`` uses ``execv``, which keeps the PID: the
+    old Qt and GTK's image loaders are still ours, but the objects that would
+    have waited for them are gone. Call before starting any process of our own.
+    """
+    from gi.repository import GLib
+
+    try:
+        with open(f"/proc/self/task/{os.getpid()}/children", encoding="ascii") as file:
+            pids = [int(pid) for pid in file.read().split()]
+    except OSError:
+        return
+    for pid in pids:
+        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, lambda *_args: None)

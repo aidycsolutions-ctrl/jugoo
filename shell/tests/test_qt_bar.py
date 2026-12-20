@@ -8,7 +8,7 @@ from unittest.mock import Mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from shell.eventbus import EventBus
-from shell.models import (ActiveWindow, AudioSnapshot, BluetoothSnapshot, HyprlandSnapshot,
+from shell.models import (ActiveWindow, AudioSnapshot, BatterySnapshot, BluetoothSnapshot, HyprlandSnapshot,
                           MediaSnapshot, NetworkSnapshot, Workspace)
 from shell.qt.bridge.protocol import BridgeError, Message, encode_message
 from shell.qt.host.bar import QtBarHost
@@ -25,8 +25,9 @@ def bar(monkeypatch):
                audio_service=Mock(snapshot=AudioSnapshot(())),
                network_service=Mock(snapshot=NetworkSnapshot.empty()),
                bluetooth_service=Mock(snapshot=BluetoothSnapshot.empty()),
+               battery_service=Mock(snapshot=BatterySnapshot.unavailable()),
                stats_widget=Mock(_last_stats=SystemStats()),
-               keyboard_cat_widget=Mock(_typing=False,_frame_index=0),
+               keyboard_cat_widget=Mock(_typing=False,_frame_index=0,_pressed_codes=(),_burst_left=0),
                tray_service=Mock(snapshots=()),
                notification_service=Mock(unread_count=0,paused=False),
                notifications_widget=Mock(),settings_manager=Mock(),
@@ -58,6 +59,69 @@ def test_snapshot_uses_existing_services_and_keeps_empty_special_workspaces(bar)
     bar.publish();bar.publish()
     bar.shell.system_stats.read.assert_not_called()
     assert len([c for c in bar.center._server.broadcast.call_args_list if c.args[0].op == "bar.state"]) == 1
+
+
+def _sent(bar):
+    """Messages broadcast since the last call, as (op, payload)."""
+    calls=[(c.args[0].op,c.args[0].payload) for c in bar.center._server.broadcast.call_args_list]
+    bar.center._server.broadcast.reset_mock()
+    return calls
+
+
+def _stats(cpu=10.0,temperature=48.0,available=6*1024**3):
+    from shell.servicios.sistema.system import CpuStats,MemoryStats
+    return SystemStats(cpu=CpuStats(cpu,temperature),memory=MemoryStats(total_bytes=8*1024**3,available_bytes=available))
+
+
+def test_invisible_changes_send_nothing_and_stats_travel_alone(bar,monkeypatch):
+    battery=NS(icon_name="battery",percent_label="80%",status="discharging",tooltip="2 h 10 min")
+    bar.shell.battery_service.snapshot=battery
+    monkeypatch.setattr("shell.qt.host.bar.battery_should_show",lambda *_args: True)
+    monkeypatch.setattr("shell.qt.host.bar.build_battery_tooltip",lambda snapshot: snapshot.tooltip)
+    # A clock without minutes, so that the test cannot straddle one.
+    monkeypatch.setattr("shell.qt.host.bar.config.CLOCK_TIME_FORMAT","hora")
+    widget=bar.shell.stats_widget
+    widget._last_stats=_stats(cpu=10.1);bar.publish()
+    assert [op for op,_ in _sent(bar)]==["bar.state"]
+    widget._last_stats=_stats(cpu=10.4,temperature=48.2,available=6*1024**3-1024);battery.tooltip="2 h 9 min"
+    bar.publish()
+    assert _sent(bar)==[]
+    widget._last_stats=_stats(cpu=10.5)
+    bar.publish()
+    (op,payload),=_sent(bar)
+    assert op=="bar.live" and list(payload)==["stats"] and payload["stats"]["cpu"]==11
+    battery.percent_label="79%"
+    bar.publish()
+    (op,payload),=_sent(bar)
+    assert op=="bar.state" and payload["battery"]["tooltip"]=="2 h 9 min" and payload["stats"]["cpu"]==11
+
+
+def test_background_title_change_does_not_resend_the_bar(bar,monkeypatch):
+    from shell.models import Window
+    monkeypatch.setattr("shell.qt.host.bar.config.CLOCK_TIME_FORMAT","hora")
+    monkeypatch.setattr("shell.qt.host.bar.config.APP_DOCK_ENABLED",True)
+    active=bar.shell.hyprland.snapshot.active_window
+    def titled(title):
+        window=Window("0x2","zen",title,1,application_name="Zen",icon="zen")
+        bar.shell.hyprland.snapshot=HyprlandSnapshot((Workspace(1,"1",True,(window,),("zen",),None),),active)
+    titled("Uno");bar.publish();_sent(bar)
+    titled("Dos");bar.publish()
+    (op,payload),=_sent(bar)
+    assert op=="bar.live" and list(payload)==["dock"] and payload["dock"]["apps"][0]["tooltip"]=="Zen\nDos"
+
+
+def test_key_press_moves_the_cat_without_a_snapshot(bar):
+    cat=bar.shell.keyboard_cat_widget
+    bar.publish();_sent(bar)
+    snapshot=bar.snapshot;bar.snapshot=Mock(side_effect=AssertionError)
+    cat._typing=True
+    bar.bus.emit("keyboard_cat_frame",None)
+    bar.bus.emit("keyboard_cat_frame",None)  # same frame again
+    (op,payload),=_sent(bar)
+    assert op=="bar.live" and payload["cat"]["typing"] and payload["cat"]["source"].endswith("keyboard_frame1.svg")
+    bar.snapshot=snapshot
+    bar.publish()
+    assert not [p for _op,p in _sent(bar) if "cat" in p and _op=="bar.live"]
 
 
 def test_native_geometry_hides_fallback_and_drives_legacy_popup_anchors(bar):
@@ -163,8 +227,21 @@ def test_qml_bar_loads_all_blocks_and_delivers_clicks_without_recreating_workspa
     x,y,w,h=anchors["power"]
     QTest.mouseClick(window,Qt.MouseButton.LeftButton,pos=QPoint(x+w//2,y+h//2))
     assert any(p.get("target")=="power" and p["kind"]=="click" for op,p in requests)
+    # bar.live touches its own section; state and theme stay as they were.
+    from PyQt6.QtCore import QObject
+    api=engine.singletonInstance("Jugoo.Center","CenterApi")
+    changes=[];window.stateChanged.connect(lambda: changes.append("state"));window.colorChanged.connect(lambda *_: changes.append("color"))
+    frame=bar.snapshot()["cat"]["source"].replace("standy","frame1")
+    api._handle_push(Message(op="bar.live",payload={"cat":{"enabled":True,"typing":True,"source":frame}}))
+    cat=window.findChild(QObject,"bar-keyboard-cat")
+    assert cat.property("typing") and cat.property("source").toString()==frame
+    assert window.property("live").toVariant()["stats"]
+    assert changes==[]
     api._handle_push(Message(op="bar.state",payload=bar.snapshot()))
     QTest.qWait(30)
+    assert changes==["state"] and not cat.property("typing")
+    api._handle_push(Message(op="bar.state",payload=bar.snapshot()|{"theme":{"colors":{"background":"#123456"}}}))
+    assert "color" in changes and window.color().name()=="#123456"
     assert not [w for w in warnings if "not a wayland window" not in w]
     window.hide();engine.rootObjects()[1].hide();engine.deleteLater();app.processEvents()
 

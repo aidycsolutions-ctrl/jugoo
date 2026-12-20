@@ -32,6 +32,11 @@ KNOWN_OPS = frozenset(
         "settings.set",
         "settings.pick_image",
         "settings.pick_file",
+        "settings.pick_sound",
+        "settings.preview_sound",
+        "night_mode.status",
+        "sddm.action",
+        "sddm.changed",
         "shortcuts.snapshot",
         "shortcuts.add",
         "shortcuts.update",
@@ -75,6 +80,7 @@ KNOWN_OPS = frozenset(
         "network.action",
         "network.changed",
         "bar.state",
+        "bar.live",
         "bar.snapshot",
         "bar.spectrum",
         "bar.menu",
@@ -460,6 +466,18 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
         key = payload.get("key")
         if not isinstance(key, str) or not key.strip():
             raise BridgeError("settings.pick_image.key must be a non-empty string")
+        return
+
+    if op in {"settings.pick_sound", "settings.preview_sound"}:
+        if payload.get("key") not in {"multimedia.notification_sound_path", "multimedia.startup_sound_path"}:
+            raise BridgeError(f"{op}.key must be a sound setting")
+        if not isinstance(payload.get("title", ""), str):
+            raise BridgeError(f"{op}.title must be a string")
+        return
+
+    if op == "sddm.action":
+        if payload.get("kind") not in {"status", "apply", "restore"}:
+            raise BridgeError("sddm.action.kind must be status, apply or restore")
         return
 
     if op == "settings.pick_file":
