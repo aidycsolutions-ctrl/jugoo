@@ -74,23 +74,21 @@ def _stats(cpu=10.0,temperature=48.0,available=6*1024**3):
 
 
 def test_invisible_changes_send_nothing_and_stats_travel_alone(bar,monkeypatch):
-    battery=NS(icon_name="battery",percent_label="80%",status="discharging",tooltip="2 h 10 min")
-    bar.shell.battery_service.snapshot=battery
-    monkeypatch.setattr("shell.qt.host.bar.battery_should_show",lambda *_args: True)
-    monkeypatch.setattr("shell.qt.host.bar.build_battery_tooltip",lambda snapshot: snapshot.tooltip)
+    battery=dict(visible=True,percent=80,icon="battery",state="",tooltip="2 h 10 min")
+    monkeypatch.setattr(QtBarHost,"_battery_payload",staticmethod(lambda: dict(battery)))
     # A clock without minutes, so that the test cannot straddle one.
     monkeypatch.setattr("shell.qt.host.bar.config.CLOCK_TIME_FORMAT","hora")
     widget=bar.shell.stats_widget
     widget._last_stats=_stats(cpu=10.1);bar.publish()
     assert [op for op,_ in _sent(bar)]==["bar.state"]
-    widget._last_stats=_stats(cpu=10.4,temperature=48.2,available=6*1024**3-1024);battery.tooltip="2 h 9 min"
+    widget._last_stats=_stats(cpu=10.4,temperature=48.2,available=6*1024**3-1024);battery["tooltip"]="2 h 9 min"
     bar.publish()
     assert _sent(bar)==[]
     widget._last_stats=_stats(cpu=10.5)
     bar.publish()
     (op,payload),=_sent(bar)
     assert op=="bar.live" and list(payload)==["stats"] and payload["stats"]["cpu"]==11
-    battery.percent_label="79%"
+    battery["percent"]=79
     bar.publish()
     (op,payload),=_sent(bar)
     assert op=="bar.state" and payload["battery"]["tooltip"]=="2 h 9 min" and payload["stats"]["cpu"]==11
@@ -227,8 +225,17 @@ def test_qml_bar_loads_all_blocks_and_delivers_clicks_without_recreating_workspa
     x,y,w,h=anchors["power"]
     QTest.mouseClick(window,Qt.MouseButton.LeftButton,pos=QPoint(x+w//2,y+h//2))
     assert any(p.get("target")=="power" and p["kind"]=="click" for op,p in requests)
+    # Three quick clicks on the cat, and only three, start the system update.
+    from PyQt6.QtCore import QObject,QPointF
+    slot=window.findChild(QObject,"bar-cat-slot");spot=slot.mapToScene(QPointF(slot.property("width")/2,slot.property("height")/2)).toPoint()
+    updates=lambda: [p for _op,p in requests if p.get("target")=="cat"]
+    def cat_clicks(times):
+        for _ in range(times): QTest.mouseClick(window,Qt.MouseButton.LeftButton,pos=spot)
+    cat_clicks(2);QTest.qWait(600);cat_clicks(2)
+    assert not updates()
+    cat_clicks(1)
+    assert len(updates())==1 and updates()[0]["kind"]=="click"
     # bar.live touches its own section; state and theme stay as they were.
-    from PyQt6.QtCore import QObject
     api=engine.singletonInstance("Jugoo.Center","CenterApi")
     changes=[];window.stateChanged.connect(lambda: changes.append("state"));window.colorChanged.connect(lambda *_: changes.append("color"))
     frame=bar.snapshot()["cat"]["source"].replace("standy","frame1")
@@ -345,6 +352,41 @@ def test_sound_right_click_opens_volume_slider_and_drag_sends_volume(bar):
         _drive_volume_slider(window,requests,x,y,w,h)
     finally:
         request_cleanup()
+
+
+def test_battery_click_opens_the_power_panel(bar,monkeypatch):
+    from PyQt6.QtCore import QObject,QUrl,QPoint,Qt
+    from PyQt6.QtQml import QQmlApplicationEngine,qmlRegisterSingletonInstance
+    from PyQt6.QtTest import QTest
+    from shell.qt.runtime.api import CenterApi
+    from shell.qt.runtime.layer_shell import configure_layer_shell
+    from shell.qt.runtime.icons_provider import ThemeIconProvider,configure_icon_theme
+    from shell.tests.qt_support import gui_application
+    bar.shell.battery_service.snapshot=BatterySnapshot(available=True,percentage=15,status="discharging",low=True,icon_name="battery-low-symbolic")
+    shown=bar.snapshot()["battery"]
+    assert (shown["percent"],shown["state"])==(15,"low")
+    app=gui_application();api=CenterApi()
+    qmlRegisterSingletonInstance("Jugoo.Center",1,0,"CenterApi",api)
+    engine=QQmlApplicationEngine();assert configure_layer_shell(engine)
+    root=Path(__file__).parents[1]/"qt/qml"
+    engine.addImportPath(str(root));configure_icon_theme();engine.addImageProvider("themeIcon",ThemeIconProvider())
+    engine.load(QUrl.fromLocalFile(str(root/"BarWindow.qml")))
+    window=engine.rootObjects()[0]
+    api=engine.singletonInstance("Jugoo.Center","CenterApi")
+    api._connected=True;requests=[]
+    api._safe_request=lambda op,data:requests.append((op,data)) or {}
+    try:
+        api._handle_push(Message(op="bar.state",payload=bar.snapshot()))
+        window.setWidth(1920);QTest.qWait(100)
+        x,y,w,h=[p for op,p in requests if op=="bar.event" and p["kind"]=="layout"][-1]["anchors"]["bluetooth"]
+        QTest.mouseClick(window,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier,
+                         QPoint(x-window.screen().virtualGeometry().x()+w+12,h//2+3));QTest.qWait(30)
+        clicks=[p for op,p in requests if op=="bar.event" and p["kind"]=="click"]
+        assert [p["target"] for p in clicks]==["battery"]
+        assert bar.handle(clicks[0])=={"ok":True}
+        bar.shell.toggle_session.assert_called_once()
+    finally:
+        window.hide();engine.deleteLater();app.processEvents()
 
 
 def _drive_volume_slider(window,requests,x,y,w,h):

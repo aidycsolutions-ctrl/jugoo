@@ -168,9 +168,42 @@ jugoo --reload-theme
 | **Tema**        | Space                           |
 
 
+### Energía y batería
+
+El botón de energía de la barra (o la propia batería) abre el panel con el porcentaje, el tiempo que queda, la salud de la batería y el perfil: **Ahorro**, **Equilibrado** o **Rendimiento**. En equipos de mesa la salud es la de la fuente si el hardware la informa; si no, ∞.
+
+El primer cambio de perfil puede pedir la contraseña para instalar un ayudante en `/usr/lib/jugoo`; después ya no. Los avisos de batería al 20 % y al 10 % no existen en equipos sin batería.
+
+- **Modo juego:** rendimiento mientras hay algo en el workspace `gaming` y lo estás viendo; al salir vuelve tu perfil.
+- **Automático:** rendimiento cuando la CPU va cargada un rato, equilibrado cuando está tranquila y ahorro con la batería baja. Elegir un perfil a mano lo apaga.
+
+Las tres opciones están en **Configuración → General → Energía**.
+
+
+### Volumen y brillo
+
+Al cambiar el volumen o el brillo de la pantalla aparece abajo el mismo indicador. El brillo se detecta lo cambie quien lo cambie (teclas, `brightnessctl`…), sin tocar los atajos; en equipos sin luz de fondo regulable no aparece. Su duración está en **Configuración → Sonido y multimedia → Volumen**.
+
+
+### Buscador
+
+Además de aplicaciones, el buscador (MainMod+Espacio) entiende:
+
+- **Cuentas:** `12*(3+4)` muestra el resultado mientras escribes; Enter lo copia. Suma, resta, multiplica, divide y acepta paréntesis.
+- **Ajustes:** empieza con `:` (por ejemplo `:inicio`) y Enter abre Configuración en ese ajuste.
+- **Carpetas:** empieza con `/` (por ejemplo `/.config` o `/proyectos/juego`). Busca solo carpetas dentro de tu home y las abre con el administrador de archivos que tengas en SUPER+E; si no lo encuentra, con el del sistema.
+
+
+### Actualizar el sistema
+
+Tres clics seguidos en el gato de la barra abren una terminal que actualiza el sistema: usa tu función o alias `act` (fish, bash o zsh) si la tienes; si no, `yay -Syu`, `sudo pacman -Syu` o, en Debian, `sudo apt update && sudo apt upgrade`. El progreso se ve en el círculo de descargas, que ocupa el lugar del gato mientras dura. Si ya hay una actualización abierta, tres clics te llevan a ella.
+
+
 ### Recomendaciones y estadísticas de Steam
 
-Abre el panel con MainMod+ALT+S y elige **Para ti**. Allí aparecen sugerencias explicadas, tu top de jugados y unas pocas curiosidades. **Otras ideas** cambia las sugerencias y **Actualizar** relee los datos locales. Los cálculos se consumen desde el proyecto SteamAnalytics enlazado; Jugoo mantiene su catálogo de instalados habitual.
+Abre el panel con MainMod+ALT+S y elige **Para ti**. Allí aparecen juegos para estrenar y para retomar (con el porqué), lo último que jugaste, tu top de jugados y unas pocas curiosidades. **Otras ideas** cambia las sugerencias y **Actualizar** relee los datos sin esperar a la semana. Las sugerencias salen de toda tu biblioteca (incluida Steam Families), no solo de lo instalado: comparan las etiquetas y reseñas de cada juego con lo que más juegas. Si eliges uno sin instalar, Steam te ofrece instalarlo.
+
+Los datos los lee [steam-game-list](https://github.com/aesxsc/steam-game-list-exporter) de la caché local de Steam, sin red ni clave de API. Se actualizan solos una vez por semana y se guardan en `~/.local/share/waybar-shell/steam-biblioteca.json`. Se instala con `./instalar.sh` (grupo de Steam).
 
 
 ### Notas / post-it

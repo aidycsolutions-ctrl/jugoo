@@ -140,6 +140,19 @@ Window {
             readonly property bool ringOn: !!win.live.downloads && !!win.live.downloads.active
             visible: catEnabled || ringOn
             width: visible ? 51 : 0; height: parent.height
+            // Tres clics seguidos: actualizar el sistema en una terminal.
+            property int clicks: 0
+            Timer { id: catClicks; interval: 500; onTriggered: catSlot.clicks = 0 }
+            TapHandler {
+                id: catTap
+                onTapped: {
+                    catSlot.clicks += 1
+                    catClicks.restart()
+                    if (catSlot.clicks < 3) return
+                    catClicks.stop(); catSlot.clicks = 0
+                    win.send("click", "cat", 1, null, {})
+                }
+            }
             KeyboardCat {
                 objectName: "bar-keyboard-cat"
                 anchors.fill: parent
@@ -147,7 +160,7 @@ Window {
                 typing: !!win.live.cat && !!win.live.cat.typing
                 source: win.live.cat ? win.live.cat.source || "" : ""
                 opacity: catSlot.ringOn ? 0 : 1
-                scale: catSlot.ringOn ? 0.35 : 1
+                scale: catSlot.ringOn ? 0.35 : catTap.pressed ? 0.88 : 1
                 Behavior on opacity { enabled: Theme.animations; NumberAnimation { duration: Theme.duration(260); easing.type: Easing.InOutCubic } }
                 Behavior on scale { enabled: Theme.animations; NumberAnimation { duration: Theme.duration(320); easing.type: Easing.InOutBack } }
             }
@@ -269,27 +282,31 @@ Window {
                     ink: Theme.networkInk(win.state.network ? win.state.network.state : "")
                     pulse: !!win.state.network && win.state.network.state === "connecting"
                 }
-                Item {
-                    id: batteryState
-                    visible: !!win.state.battery && !!win.state.battery.visible
-                    width: visible ? 50 : 0; height: 49
-                    Accessible.name: win.state.battery ? win.state.battery.tooltip || "Batería" : "Batería"
-                    Row {
-                        anchors.centerIn: parent; spacing: 1
-                        BarButton {
-                            width: 22; height: 40; iconSize: 17; interactive: false
-                            icon: win.state.battery ? win.state.battery.icon || "" : ""
-                            tooltip: win.state.battery ? win.state.battery.tooltip || "" : ""
-                            ink: Theme.batteryInk(win.state.battery ? win.state.battery.state || "" : "")
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: win.state.battery ? win.state.battery.percent || "" : ""
-                            color: Theme.c("text_muted"); font.pixelSize: 10
-                        }
+                BarButton { id: bluetooth; radius: 0; width: 26; height: 49; iconSize: 17; bar: win; target: "bluetooth"; icon: win.state.bluetooth ? win.state.bluetooth.icon || "" : ""; tooltip: win.state.bluetooth ? win.state.bluetooth.tooltip || "" : ""; ink: Theme.bluetoothInk(win.state.bluetooth ? win.state.bluetooth.state : ""); pulse: !!win.state.bluetooth && win.state.bluetooth.state === "discovering" }
+                Row {
+                    id: battery
+                    readonly property var info: win.state.battery || ({})
+                    readonly property color ink: Theme.batteryInk(info.state || "")
+                    visible: !!info.visible
+                    height: 49; spacing: 1; leftPadding: 2; rightPadding: 4
+                    Accessible.role: Accessible.Button
+                    Accessible.name: info.tooltip || ""
+                    TapHandler {
+                        onTapped: win.send("click", "battery", 1, win.itemRect(battery), {})
+                    }
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 17; height: 17
+                        sourceSize.width: width; sourceSize.height: height
+                        source: battery.info.icon ? "image://themeIcon/" + encodeURIComponent(battery.info.icon) + "?tint=" + encodeURIComponent(battery.ink) : ""
+                        fillMode: Image.PreserveAspectFit
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: (battery.info.percent !== undefined ? battery.info.percent : "") + "%"
+                        color: battery.ink; font.pixelSize: 11; font.weight: Font.DemiBold
                     }
                 }
-                BarButton { id: bluetooth; radius: 0; width: 26; height: 49; iconSize: 17; bar: win; target: "bluetooth"; icon: win.state.bluetooth ? win.state.bluetooth.icon || "" : ""; tooltip: win.state.bluetooth ? win.state.bluetooth.tooltip || "" : ""; ink: Theme.bluetoothInk(win.state.bluetooth ? win.state.bluetooth.state : ""); pulse: !!win.state.bluetooth && win.state.bluetooth.state === "discovering" }
             }
         }
         StatsBlock { id: stats; anchors.verticalCenter: parent.verticalCenter; bar: win; payload: win.live.stats || ({}) }

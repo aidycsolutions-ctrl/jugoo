@@ -79,6 +79,11 @@ from .servicios.notificaciones.notifications import (
 )
 from .servicios.energia.power import PowerService
 from .servicios.energia.battery import BatteryService
+from .servicios.energia.automatico import PerfilAutomatico
+from .servicios.energia.avisos import AvisosBateria
+from .servicios.energia.perfil import PerfilesEnergia
+from .servicios.pantalla.brillo import VigilanteBrillo
+from .servicios.sistema.actualizar import Actualizador
 from .servicios.sistema.system import SystemStatsService
 from .servicios.bandeja.tray import SystemTrayService
 from .servicios.tareas.briefing import StartupTaskBriefing
@@ -406,6 +411,8 @@ class ShellApplication(Gtk.Window):
             self,
         )
 
+        self.brightness_watcher = VigilanteBrillo(self.volume_osd_controller.show_brightness)
+
         self.bar_retract_controller = BarRetractController(
             self.event_bus,
             self.hyprland,
@@ -515,6 +522,17 @@ class ShellApplication(Gtk.Window):
             theme_colors=self._qt_theme_colors,
         )
         self.steam_controller.bind_qt_host(self.qt_center)
+        power_panel = self.qt_center.power
+        self.power_profiles = PerfilesEnergia(on_change=lambda: GLib.idle_add(power_panel.refresh))
+        power_panel.profiles = self.power_profiles
+        power_panel.notify = self._notify_power
+        self.power_auto = PerfilAutomatico(
+            self.event_bus, self.power_profiles, self.hyprland, self.settings_manager.set,
+            on_change=lambda: GLib.idle_add(power_panel.refresh),
+        )
+        power_panel.auto = self.power_auto
+        self.actualizador = Actualizador(self._focus_process, self._notify_update)
+        self.battery_alerts = AvisosBateria(self.notification_service.post, self.notification_service.dismiss)
         from .qt.host.tasks import QtTasksPanel
         self.qt_center.tasks = QtTasksPanel(
             self.qt_center, self.tasks_service, self.aidyc_tasks, self.settings_manager.get
@@ -561,12 +579,14 @@ class ShellApplication(Gtk.Window):
                           self.steam_launcher.start,
                           self.hyprland.start, self.clipboard_service.start,
                           self.audio_service.start, self.battery_service.start,
-                          self.volume_osd_controller.start, self.bar_retract_controller.start,
+                          self.volume_osd_controller.start, self.brightness_watcher.start,
+                          self.bar_retract_controller.start,
                           self.keyboard_activity.start)),
             ("P2-services", (self.network_service.start, self.bluetooth_service.start, self.notification_service.start,
                               self.media_service.start, self.phone_service.start,
                               self.remote_service.start, self._sync_audio_visualizer,
-                              self.tasks_service.start, self.task_watcher_bridge.start)),
+                              self.tasks_service.start, self.task_watcher_bridge.start,
+                              self.power_profiles.start, self.power_auto.start, self.battery_alerts.start)),
             ("P3-background", (self._ensure_task_watcher, self._warm_launcher,
                                 self._start_session_extras)),
         )
@@ -945,6 +965,22 @@ class ShellApplication(Gtk.Window):
             app_icon="com.jugoo.Shell",
         )
 
+    def _notify_power(self, summary: str, body: str) -> None:
+        self.notification_service.post(
+            app_name="Jugoo", summary=summary, body=body, app_icon="preferences-system-power")
+
+    def _notify_update(self, summary: str, body: str) -> None:
+        self.notification_service.post(
+            app_name="Jugoo", summary=summary, body=body, app_icon="system-software-update")
+
+    def _focus_process(self, pid: int) -> None:
+        snapshot = self.hyprland.snapshot
+        for workspace in snapshot.workspaces if snapshot else ():
+            for window in workspace.windows:
+                if window.pid == pid:
+                    self.event_bus.emit("window_focus_requested", window.address)
+                    return
+
     def _close_overlays_for_steam(self) -> None:
         self.ai_prompt_controller.close()
         self.pickers_controller.close_pickers()
@@ -1142,11 +1178,14 @@ class ShellApplication(Gtk.Window):
         self.theme_manager.close()
         self.settings_manager.close()
         self.event_bus.close()
+        self.brightness_watcher.close()
         self.volume_osd_controller.close()
         self.ai_prompt_controller.close()
         self.bar_retract_controller.close()
         self.audio_service.close()
         self.network_service.close()
+        self.power_auto.close()
+        self.battery_alerts.close()
         self.bluetooth_service.close()
         self.phone_pair_controller.close()
         self.phone_service.close()

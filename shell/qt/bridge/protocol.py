@@ -21,6 +21,8 @@ KNOWN_OPS = frozenset(
         "quit",
         "apps.snapshot",
         "apps.launch",
+        "search.open_folder",
+        "search.copy",
         "apps.new_instance",
         "apps.pin",
         "apps.favorite",
@@ -218,7 +220,7 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
             raise BridgeError("invalid note style")
         return
     if op == "steam.action":
-        if type(payload.get("session")) is not int or payload.get("kind") not in {"activate", "insights"}:
+        if type(payload.get("session")) is not int or payload.get("kind") not in {"activate", "insights", "insights_refresh"}:
             raise BridgeError("invalid Steam action")
         if payload["kind"] == "activate" and (not isinstance(payload.get("appid"), str) or not payload["appid"].isascii() or not payload["appid"].isdigit() or len(payload["appid"]) > 20):
             raise BridgeError("invalid Steam appid")
@@ -248,10 +250,14 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
             raise BridgeError("tasks.action.month_day must be an integer")
         return
     if op == "power.event":
-        if type(payload.get("session")) is not int or payload.get("kind") not in {"select", "confirm", "cancel"}:
+        if type(payload.get("session")) is not int or payload.get("kind") not in {"select", "confirm", "cancel", "profile", "auto"}:
             raise BridgeError("invalid power event")
         if payload["kind"] in {"select", "confirm"} and payload.get("action") not in {"lock", "suspend", "relaunch_shell", "logout", "reboot", "shutdown"}:
             raise BridgeError("invalid power action")
+        if payload["kind"] == "profile" and payload.get("action") not in {"power-saver", "balanced", "performance"}:
+            raise BridgeError("invalid power profile")
+        if payload["kind"] == "auto" and payload.get("action") not in {"on", "off"}:
+            raise BridgeError("invalid power auto action")
         if payload["kind"] == "confirm" and (not isinstance(payload.get("token"), str) or not 1 <= len(payload["token"]) <= 64):
             raise BridgeError("power confirmation token is required")
         return
@@ -441,6 +447,18 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
         glyph = payload.get("glyph")
         if not isinstance(glyph, str) or not glyph.strip():
             raise BridgeError("emoji.select.glyph must be a non-empty string")
+        return
+
+    if op == "search.open_folder":
+        path = payload.get("path")
+        if not isinstance(path, str) or not path.startswith("/") or "\0" in path or len(path) > 4096:
+            raise BridgeError("search.open_folder.path must be an absolute path")
+        return
+
+    if op == "search.copy":
+        text = payload.get("text")
+        if not isinstance(text, str) or not 0 < len(text) <= 256:
+            raise BridgeError("search.copy.text must be a short string")
         return
 
     if op in {"apps.launch", "apps.new_instance", "apps.pin", "apps.favorite", "apps.ignore"}:

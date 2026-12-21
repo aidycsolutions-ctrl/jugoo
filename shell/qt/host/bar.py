@@ -258,7 +258,6 @@ class QtBarHost:
                          "extra": max(0, len(ws.windows) - config.WORKSPACE_VISIBLE_ICON_LIMIT),
                          "empty_icon": empty_icon})
         network = shell.network_service.snapshot
-        battery = shell.battery_service.snapshot
         bluetooth = shell.bluetooth_service.snapshot
         system_volume = shell.audio_service.snapshot.system_volume
         stats = getattr(shell.stats_widget, "_last_stats", None)
@@ -311,9 +310,7 @@ class QtBarHost:
                 # laptops on Wi-Fi had no network icon).
                 "network": {"icon": network_bar_icon_name(network), "tooltip": build_network_bar_tooltip(network),
                             "state": network_bar_visual_state(network)},
-                "battery": {"visible": battery_should_show(battery, shell.settings_manager.get("widgets.battery_visibility")),
-                            "icon": battery.icon_name, "percent": battery.percent_label,
-                            "state": battery.status, "tooltip": build_battery_tooltip(battery)},
+                "battery": self._battery_payload(),
                 "bluetooth": {"icon": bluetooth_icon_name(bluetooth), "tooltip": build_bluetooth_tooltip(bluetooth),
                               "state": bluetooth_visual_state(bluetooth) or ""},
                 "sound": {"muted": bool(system_volume and system_volume.is_muted), "icon": icon_name or "audio-volume-high-symbolic", "unread": shell.notification_service.unread_count,
@@ -322,6 +319,15 @@ class QtBarHost:
                 "clock": {"time": now.strftime(config.CLOCK_TIME_FORMAT), "date": now.strftime(config.CLOCK_DATE_FORMAT)},
                 "tasks": {"count": shell.tasks_service.snapshot.pending_today_count,
                           "status": shell.tasks_widget.watcher_status}}
+
+    def _battery_payload(self):
+        """Same shape as prime; the data is AidyCOS's (UPower, widgets.battery_visibility)."""
+        battery = self.shell.battery_service.snapshot
+        if not battery_should_show(battery, self.shell.settings_manager.get("widgets.battery_visibility")):
+            return {"visible": False}
+        return {"visible": True, "percent": battery.percentage if battery.available else "–", "icon": battery.icon_name,
+                "state": "critical" if battery.critical else "low" if battery.low else battery.status,
+                "tooltip": build_battery_tooltip(battery)}
 
     def _dock_payload(self, workspaces, focused):
         if not config.APP_DOCK_ENABLED:
@@ -450,6 +456,8 @@ class QtBarHost:
             elif key == "power":
                 if button == 3: shell.toggle_control_center()
                 else: shell.toggle_session()
+            elif key == "battery": shell.toggle_session()
+            elif key == "cat": shell.actualizador.lanzar()
             elif key == "network": shell.ethernet_widget._on_button_press(widget, event)
             elif key == "bluetooth": shell.bluetooth_widget._on_button_press(widget, event)
             elif key == "sound": shell.toggle_notifications()
