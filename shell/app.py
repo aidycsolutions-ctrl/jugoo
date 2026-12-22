@@ -576,7 +576,7 @@ class ShellApplication(Gtk.Window):
         self._startup_queue = (
             ("P1-core", (self._start_settings_and_icons, self._start_qt_shell,
                           self.applications.start, self.steam_games.start,
-                          self.steam_launcher.start,
+                          self.steam_launcher.start, self.steam_controller.start,
                           self.hyprland.start, self.clipboard_service.start,
                           self.audio_service.start, self.battery_service.start,
                           self.volume_osd_controller.start, self.brightness_watcher.start,
