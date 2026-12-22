@@ -17,6 +17,7 @@ def _gato(**props):
 
     gui_application()
     engine = QQmlEngine()
+    engine.addImportPath(str(QML))  # KeyboardCat uses the theme module
     component = QQmlComponent(engine, QUrl.fromLocalFile(str(QML / "bar/KeyboardCat.qml")))
     gato = component.createWithInitialProperties(props)
     assert gato is not None, component.errorString()
