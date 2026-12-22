@@ -160,9 +160,11 @@ Window {
                 typing: !!win.live.cat && !!win.live.cat.typing
                 floor: win.live.cat && win.live.cat.floor > 0 ? win.live.cat.floor : 207 / 299
                 source: win.live.cat ? win.live.cat.source || "" : ""
-                // Sways with the music while the spectrum has sound.
+                // Sways with the music while the spectrum has sound. Its own switch
+                // decides, not Theme.animations: it adds no frames (it moves only
+                // when the spectrum already repaints), so it stays on low-end machines.
                 levels: win.spectrum && win.spectrum.visible ? win.spectrum.bars || [] : []
-                dance: Theme.animations && catSlot.catEnabled && !catSlot.ringOn && !!win.live.cat && win.live.cat.dance !== false
+                dance: catSlot.catEnabled && !catSlot.ringOn && !!win.live.cat && win.live.cat.dance !== false
                 opacity: catSlot.ringOn ? 0 : 1
                 scale: catSlot.ringOn ? 0.35 : catTap.pressed ? 0.88 : 1
                 Behavior on opacity { enabled: Theme.animations; NumberAnimation { duration: Theme.duration(260); easing.type: Easing.InOutCubic } }
