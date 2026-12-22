@@ -15,6 +15,7 @@ from shell.ui.theme import (
     color_to_rgb,
     compile_gtk_css,
     discover_themes,
+    ThemeManager,
     export_hypr_theme,
     load_theme,
 )
@@ -106,6 +107,28 @@ def test_hyprland_export_uses_semantic_theme() -> None:
     assert "size = 8" in payload
 
 
+def test_exporting_the_same_theme_twice_neither_writes_nor_reloads() -> None:
+    """Hyprland reloads itself on any write to its config files, even with the
+    same content, and that reload turned monitors disabled live back on."""
+    theme = load_theme(SPACE_PATH)
+    reloads: list[int] = []
+    manager = ThemeManager.__new__(ThemeManager)
+    manager._corner_style = "curvos"
+    manager._reload_hyprland = lambda: reloads.append(1)
+    with tempfile.TemporaryDirectory() as directory:
+        manager._hypr_export_path = Path(directory) / "jugoo_theme_generated.lua"
+        borders = manager._hypr_export_path.with_name("jugoo_bordes.conf")
+        manager._export_hyprland(theme)
+        assert len(reloads) == 1
+        stamps = (manager._hypr_export_path.stat().st_mtime_ns, borders.stat().st_mtime_ns)
+        manager._export_hyprland(theme)
+        assert len(reloads) == 1
+        assert (manager._hypr_export_path.stat().st_mtime_ns, borders.stat().st_mtime_ns) == stamps
+        manager._corner_style = "cuadrados"
+        manager._export_hyprland(theme)
+        assert len(reloads) == 2
+
+
 def test_menu_and_submenu_follow_light_and_dark_runtime_palettes() -> None:
     from shell.servicios.color.palette import contrast_hex, roles_from_manual
 
@@ -161,4 +184,5 @@ if __name__ == "__main__":
     test_square_corners_zero_small_radii()
     test_theme_color_converts_for_cairo()
     test_hyprland_export_uses_semantic_theme()
+    test_exporting_the_same_theme_twice_neither_writes_nor_reloads()
     test_menu_and_submenu_follow_light_and_dark_runtime_palettes()

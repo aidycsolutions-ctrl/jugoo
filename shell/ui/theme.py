@@ -265,6 +265,24 @@ label.volume-osd-bar-text {{
     return "\n".join(prelude) + "\n\n" + body
 
 
+def write_if_changed(destination: Path, content: str) -> bool:
+    """Atomic write, skipped when equal. True if the file changed.
+
+    Hyprland watches its config files and reloads itself on any write, even
+    with the same content: that reload re-enabled monitors turned off live.
+    """
+    try:
+        if destination.read_text(encoding="utf-8") == content:
+            return False
+    except (OSError, UnicodeError):
+        pass
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    temporary.write_text(content, encoding="utf-8")
+    temporary.replace(destination)
+    return True
+
+
 def export_window_rounding(radius: int, destination: Path) -> Path:
     """Persist Hyprland corner radius so a config reload keeps the choice."""
     content = (
@@ -273,10 +291,7 @@ def export_window_rounding(radius: int, destination: Path) -> Path:
         f"    rounding = {max(0, int(radius))}\n"
         "}\n"
     )
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(destination.suffix + ".tmp")
-    temporary.write_text(content, encoding="utf-8")
-    temporary.replace(destination)
+    write_if_changed(destination, content)
     return destination
 
 
@@ -327,10 +342,7 @@ end
 
 return {{ apply = apply }}
 """
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(destination.suffix + ".tmp")
-    temporary.write_text(content, encoding="utf-8")
-    temporary.replace(destination)
+    write_if_changed(destination, content)
     return destination
 
 
@@ -546,9 +558,12 @@ class ThemeManager:
             return
         try:
             radius = effective_corner_radius(theme, self._corner_style)
-            export_hypr_theme(theme, self._hypr_export_path, radius=radius)
-            export_window_rounding(radius, self._hypr_export_path.with_name("jugoo_bordes.conf"))
-            self._reload_hyprland()
+            path = self._hypr_export_path
+            previous = path.read_text(encoding="utf-8") if path.is_file() else ""
+            export_hypr_theme(theme, path, radius=radius)
+            export_window_rounding(radius, path.with_name("jugoo_bordes.conf"))
+            if path.read_text(encoding="utf-8") != previous:
+                self._reload_hyprland()
         except (OSError, subprocess.SubprocessError) as error:
             print(f"Jugoo theme: Hyprland export skipped: {error}")
 
