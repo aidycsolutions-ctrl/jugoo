@@ -28,6 +28,33 @@ def vendor_pythonpath(root: Path) -> str:
     return os.pathsep.join(parts)
 
 
+# One session of Qt output is a few KB; this only stops a noisy loop from
+# filling the disk. The previous file is kept as qt-center.log.1.
+LOG_MAX_BYTES = 1024 * 1024
+
+
+def qt_center_log_path() -> Path:
+    """Where the Qt center writes stdout/stderr.
+
+    Not in XDG_RUNTIME_DIR: that is RAM (tmpfs) and it is wiped at shutdown,
+    together with the trace of whatever made the bar fail.
+    """
+    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(state) / "jugoo" / "qt-center.log"
+
+
+def open_qt_center_log(path: Path | None = None, *, max_bytes: int = LOG_MAX_BYTES):
+    """Open the log for appending, moving it to ``.1`` once it passed ``max_bytes``."""
+    log_path = path or qt_center_log_path()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if log_path.stat().st_size >= max_bytes:
+            os.replace(log_path, log_path.with_name(log_path.name + ".1"))
+    except OSError:
+        pass
+    return open(log_path, "a", encoding="utf-8")  # noqa: SIM115 — kept by child
+
+
 def read_pid(path: Path | None = None) -> int | None:
     pid_path = path or qt_center_pid_path()
     if not pid_path.is_file():
@@ -120,9 +147,7 @@ def ensure_qt_center(
     if env:
         process_env.update(env)
 
-    log_path = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "jugoo" / "qt-center.log"
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_file = open(log_path, "a", encoding="utf-8")  # noqa: SIM115 — kept by child
+    log_file = open_qt_center_log()
     try:
         log_file.write(f"\n--- spawn pid pending {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
         log_file.flush()
