@@ -158,6 +158,7 @@ Window {
                 anchors.fill: parent
                 visible: catSlot.catEnabled && opacity > 0
                 typing: !!win.live.cat && !!win.live.cat.typing
+                floor: win.live.cat && win.live.cat.floor > 0 ? win.live.cat.floor : 207 / 299
                 source: win.live.cat ? win.live.cat.source || "" : ""
                 // Sways with the music while the spectrum has sound.
                 levels: win.spectrum && win.spectrum.visible ? win.spectrum.bars || [] : []
