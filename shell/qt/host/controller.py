@@ -125,6 +125,8 @@ class QtCenterHost:
             self._event_bus.subscribe("network_changed", self.network.changed)
         from .sddm import QtSddmActions
         self.sddm = QtSddmActions(self, settings_manager)
+        from .printers import QtPrintersPanel
+        self.printers = QtPrintersPanel(self)
         from .power import QtPowerMenu
         self.power = QtPowerMenu(self, on_power_action)
         from .bluetooth import QtBluetoothPanel
@@ -643,6 +645,9 @@ class QtCenterHost:
 
         if op == "sddm.action":
             return self.sddm.run(str(payload["kind"]))
+
+        if op == "printers.action":
+            return self.printers.run(str(payload["kind"]), dict(payload))
 
         if op == "settings.pick_file":
             return self._pick_file(str(payload.get("title") or ""))

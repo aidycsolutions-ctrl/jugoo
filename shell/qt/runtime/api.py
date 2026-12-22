@@ -44,6 +44,7 @@ class CenterApi(QObject):
     dockJsonChanged = pyqtSignal()
     monitorsChanged = pyqtSignal()
     sddmChanged = pyqtSignal(str)
+    printersChanged = pyqtSignal(str)
     notesJsonChanged = pyqtSignal()
     steamJsonChanged = pyqtSignal()
     powerJsonChanged = pyqtSignal()
@@ -829,6 +830,23 @@ class CenterApi(QObject):
         """JSON {ok, message}: what night mode is doing right now."""
         return json.dumps(self._safe_request("night_mode.status", {}) or {}, ensure_ascii=False)
 
+    @pyqtSlot(str, str, result=str)
+    def printersAction(self, kind: str, options_json: str) -> str:
+        """Configuración → Impresoras: JSON state now, ``printersChanged`` when it finishes."""
+        try:
+            options = json.loads(options_json or "{}")
+        except ValueError:
+            options = {}
+        if not isinstance(options, dict):
+            options = {}
+        payload = {
+            "kind": kind,
+            "name": str(options.get("name") or ""),
+            "path": str(options.get("path") or ""),
+            "include_local": bool(options.get("include_local")),
+        }
+        return json.dumps(self._safe_request("printers.action", payload) or {}, ensure_ascii=False)
+
     @pyqtSlot(str, result=str)
     def sddmAction(self, kind: str) -> str:
         """status/apply/restore; JSON state now, ``sddmChanged`` when it finishes."""
@@ -1312,6 +1330,9 @@ class CenterApi(QObject):
                 self.refreshApps()
             else:
                 self._apply_apps_payload(payload)
+            return
+        if op == "printers.changed":
+            self.printersChanged.emit(json.dumps(payload, ensure_ascii=False))
             return
         if op == "sddm.changed":
             self.sddmChanged.emit(json.dumps(payload, ensure_ascii=False))

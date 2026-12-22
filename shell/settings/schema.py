@@ -48,6 +48,7 @@ class CategoryId(str, Enum):
     ESTADISTICAS = "estadisticas"
     JUEGOS = "juegos"
     ATAJOS = "atajos"
+    IMPRESORAS = "impresoras"
 
 
 # Title and subtitle of each page, in menu order. A setting's page and section
@@ -71,11 +72,12 @@ CATEGORY_META: dict[CategoryId, tuple[str, str]] = {
     CategoryId.ESTADISTICAS: ("Estadísticas", "CPU, RAM, GPU y temperaturas"),
     CategoryId.JUEGOS: ("Juegos", "Catálogo de Steam y bibliotecas"),
     CategoryId.ATAJOS: ("Atajos", "Combinaciones de teclado para abrir apps, archivos o comandos"),
+    CategoryId.IMPRESORAS: ("Impresoras", "Impresoras de CUPS y el catálogo compartido con otros PCs AidyCOS"),
 }
 
 # Categories whose page is a dedicated QML editor with no generic settings:
 # the Qt catalog lists them even though no SettingDef points at them.
-EDITOR_ONLY_CATEGORIES: tuple[CategoryId, ...] = (CategoryId.ATAJOS,)
+EDITOR_ONLY_CATEGORIES: tuple[CategoryId, ...] = (CategoryId.ATAJOS, CategoryId.IMPRESORAS)
 
 
 @dataclass(frozen=True)
