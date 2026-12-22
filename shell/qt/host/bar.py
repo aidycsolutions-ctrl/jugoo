@@ -202,6 +202,7 @@ class QtBarHost:
         )
         name = f"keyboard_frame{cat._frame_index + 1}.svg" if active else "keyboard_standy.svg"
         return {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat._typing,
+                "dance": config.KEYBOARD_CAT_DANCE_ENABLED,
                 "floor": cat._typing_floor, "source": (cat._assets / name).as_uri()}
 
     def _tray_icon(self, item):

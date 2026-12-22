@@ -65,6 +65,8 @@ SHELL_ANIMATIONS_ENABLED = True
 STARFIELD_ENABLED = True
 DISINTEGRATE_CLOSE_ENABLED = True
 KEYBOARD_CAT_ENABLED = True
+# The cat sways with the music (reuses the visualizer levels; no extra capture).
+KEYBOARD_CAT_DANCE_ENABLED = True
 # Important notifications at 20 % and 10 % (never on machines without a battery).
 BATTERY_ALERTS_ENABLED = True
 # Game features as a whole: gaming workspace (Hyprland), Steam panel, weekly

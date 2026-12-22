@@ -910,6 +910,18 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             section="Indicadores",
         ),
         SettingDef(
+            key="barra.keyboard_cat_dance_enabled",
+            category=CategoryId.BARRA,
+            label="El gato baila con la música",
+            description="Mientras suena música el gato se balancea un poco al ritmo, con el mismo nivel de audio que el visualizador. También se queda quieto si apagas las animaciones de la interfaz.",
+            value_type="bool",
+            default=shell_config.KEYBOARD_CAT_DANCE_ENABLED,
+            config_attr="KEYBOARD_CAT_DANCE_ENABLED",
+            apply=APPLY_LIVE,
+            tier="A",
+            section="Indicadores",
+        ),
+        SettingDef(
             key="barra.download_ring_enabled",
             category=CategoryId.BARRA,
             label="Círculo de descargas",
