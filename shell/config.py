@@ -52,6 +52,12 @@ BAR_POSITION = "top"
 # Layer-shell inset on the active edge. 0 anchors flush with the monitor.
 TOP_MARGIN = 0
 
+# Bar height in px. Grows by itself when the widgets need more (widget_sizes.py).
+BAR_HEIGHT = 55
+# Size of the bar widgets, in %: all of them, and those set by hand ({"tray": 90}).
+BAR_WIDGET_SCALE = 100
+BAR_WIDGET_SCALES_JSON = "{}"
+
 # Retract the top bar when a floating window intrudes into its strip.
 BAR_RETRACT_ENABLED = False
 # The bar never shows on these workspaces, whatever is open there.
@@ -65,7 +71,7 @@ SHELL_ANIMATIONS_ENABLED = True
 STARFIELD_ENABLED = True
 DISINTEGRATE_CLOSE_ENABLED = True
 KEYBOARD_CAT_ENABLED = True
-# The cat sways with the music (reuses the visualizer levels; no extra capture).
+# The cat sways while music plays (reuses the visualizer levels; no extra capture).
 KEYBOARD_CAT_DANCE_ENABLED = True
 # Important notifications at 20 % and 10 % (never on machines without a battery).
 BATTERY_ALERTS_ENABLED = True
@@ -123,9 +129,6 @@ KEYBOARD_CAT_STYLE = "morado"
 KEYBOARD_CAT_ROTATION = "off"
 KEYBOARD_CAT_ROTATION_MINUTES = 15
 KEYBOARD_CAT_ROTATION_PRESSES = 500
-# Pixel size is derived from pinned-apps / sibling height.
-# Keep 0 so the glyph can sit flush on the bar floor.
-KEYBOARD_CAT_VERTICAL_INSET = 0
 
 # Tasks module.
 TASKS_PATH = "tasks.json"
@@ -421,6 +424,9 @@ CLIPBOARD_DETAIL_IMAGE_MAX = 520
 
 # Emoji picker (Super+period).
 EMOJI_PICKER_COLUMNS = 9
+
+# Hyprland workspace for music players: whatever sounds there counts as music.
+MUSIC_WORKSPACE = "Musica"
 
 # Audio visualizer (PipeWire monitor sampling for the active-window block).
 AUDIO_VISUALIZER_STYLE = "cava"

@@ -10,14 +10,15 @@ import getpass
 import json
 import math
 import socket
+import time
 from datetime import datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 from gi.repository import GLib
 
 from ... import config
 from ...runtime_paths import xdg_data_dir
+from ...settings.widget_sizes import bar_height, widget_scales
 from ...models import compose_workspace_blocks
 from ...servicios.audio.audio import audio_output_icon_name
 from ...ui.theme import active_theme
@@ -27,6 +28,7 @@ from ...widgets.multimedia.media_format import (
     compact_bar_primary, compact_bar_secondary, window_bar_primary, window_bar_secondary,
 )
 from ...servicios.multimedia.media import is_strawberry_player
+from ...servicios.multimedia.musica import suena_musica
 from ...servicios.red.network import build_network_bar_tooltip, network_bar_icon_name, network_bar_visual_state
 from ...servicios.bluetooth.bluetooth import bluetooth_icon_name, bluetooth_visual_state, build_bluetooth_tooltip
 from ...servicios.energia.battery import battery_should_show, build_battery_tooltip
@@ -45,6 +47,10 @@ _EVENTS = (
 # ``bar.live``: the whole ``bar.state`` re-evaluates every binding of the bar.
 # ``dock`` carries every window title (tooltips) and only its own window reads it.
 _LIVE_SECTIONS = ("stats", "cat", "downloads", "dock")
+
+
+# Between two songs the player stops for a moment: the cat keeps dancing.
+_MUSIC_GRACE_SEC = 1.5
 
 
 def _steady(payload):
@@ -88,6 +94,7 @@ class QtBarHost:
         from .app_dock import AppDock
         self.dock = AppDock()
         self._closed = False
+        self._music_until = 0.0
         self._source = 0
         self._timer = 0
         self._last = None
@@ -168,7 +175,9 @@ class QtBarHost:
 
     def spectrum_changed(self, snapshot):
         self._spectrum = {"visible": snapshot.visible, "bars": list(snapshot.bars),
-                          "peaks": list(snapshot.peaks), "colors": list(snapshot.colors)}
+                          "peaks": list(snapshot.peaks), "colors": list(snapshot.colors),
+                          "levels": list(snapshot.levels), "beat": [value * 1000 for value in snapshot.beat]}
+        self.shell.keyboard_cat.golpe(snapshot.beat)
         self.center._server.broadcast(Message(op="bar.spectrum", payload=self._spectrum))
 
     def cat_changed(self, *_args):
@@ -185,7 +194,9 @@ class QtBarHost:
         if self._closed:
             return False
         payload = self.snapshot()
+        self.shell.audio_visualizer.request_levels(payload["cat"]["dance"])
         last, self._last = self._last, payload
+        self._sync_cat(payload["cat"]["dance"])  # a new frame travels by itself (cat_changed)
         if last is None or _steady(payload) != _steady(last):
             self.center._server.broadcast(Message(op="bar.state", payload=payload))
             return False
@@ -194,23 +205,35 @@ class QtBarHost:
             self.center._server.broadcast(Message(op="bar.live", payload=live))
         return False
 
+    def _sync_cat(self, dances):
+        cat = self.shell.keyboard_cat
+        cat.quieto(self.shell.hyprland.monitor_has_fullscreen(self.monitor_name))
+        cat.musica(dances)
+
     def _cat_payload(self):
-        cat = self.shell.keyboard_cat_widget
-        frame = getattr(cat, "_mascota_file", None)
-        if isinstance(frame, Path):
-            # Pet with states: whole sprites, no paw below the bar floor.
-            return {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": False,
-                    "dance": config.KEYBOARD_CAT_DANCE_ENABLED,
-                    "floor": 1.0, "source": frame.as_uri()}
-        active = bool(
-            getattr(cat, "_typing", False)
-            or getattr(cat, "_pressed_codes", ())
-            or getattr(cat, "_burst_left", 0)
-        )
-        name = f"keyboard_frame{cat._frame_index + 1}.svg" if active else "keyboard_standy.svg"
-        return {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat._typing,
-                "dance": config.KEYBOARD_CAT_DANCE_ENABLED,
-                "floor": cat._typing_floor, "source": (cat._assets / name).as_uri()}
+        cat = self.shell.keyboard_cat
+        return {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat.tecleando, "dance": self._cat_dances(),
+                "floor": cat.gato.suelo, "tall": cat.gato.alto, "source": cat.cuadro.as_uri() if cat.cuadro else ""}
+
+    def _cat_dances(self):
+        """Only with music, and never behind a fullscreen window."""
+        shell = self.shell
+        if not (config.KEYBOARD_CAT_ENABLED and config.KEYBOARD_CAT_DANCE_ENABLED):
+            return False
+        if shell.hyprland.monitor_has_fullscreen(self.monitor_name):
+            return False
+        now = time.monotonic()
+        if suena_musica(shell.media_service.snapshot, shell.audio_service.snapshot, shell.hyprland.snapshot):
+            self._music_until = now + _MUSIC_GRACE_SEC
+        return now < self._music_until
+
+    @staticmethod
+    def _widget_scales():
+        return widget_scales(config.BAR_WIDGET_SCALE, config.BAR_WIDGET_SCALES_JSON)
+
+    @property
+    def height(self):
+        return bar_height(config.BAR_HEIGHT, self._widget_scales())
 
     def _tray_icon(self, item):
         pixbuf = item.icon_pixbuf
@@ -296,7 +319,7 @@ class QtBarHost:
         self._pixbuf_cache = {key: value for key, value in self._pixbuf_cache.items() if key in current_ids}
         hostname = (socket.gethostname() or "PC").split(".")[0]
         username = getpass.getuser() or "usuario"
-        return {"enabled": True, "theme": self.center._theme_payload(), "height": 55, "top_margin": config.TOP_MARGIN, "retract": self.retract, "retract_keep_zone": self.retract_keep_zone, "retract_ms": self.retract_ms,
+        return {"enabled": True, "theme": self.center._theme_payload(), "height": self.height, "widget_scales": self._widget_scales(), "top_margin": config.TOP_MARGIN, "retract": self.retract, "retract_keep_zone": self.retract_keep_zone, "retract_ms": self.retract_ms,
                 "hostname": hostname, "host_tooltip": f"{username}@{hostname}",
                 "monitor": self.monitor_name, "monitor_origin": self.monitor_origin, "animations": bool(config.SHELL_ANIMATIONS_ENABLED and (theme is None or theme.animation.enabled)),
                 "opacity": theme.effects.opacity if theme else 1, "starfield": config.STARFIELD_ENABLED, "background": theme.effects.background if theme else "space",
@@ -344,7 +367,7 @@ class QtBarHost:
     def _dock_payload(self, workspaces, focused):
         if not config.APP_DOCK_ENABLED:
             return {"enabled": False, "fullscreen": False, "apps": []}
-        return {"enabled": True, "top": 55, "fullscreen": self.shell.hyprland.monitor_has_fullscreen(self.monitor_name),
+        return {"enabled": True, "top": self.height, "fullscreen": self.shell.hyprland.monitor_has_fullscreen(self.monitor_name),
                 "apps": self.dock.apps(workspaces, focused, self.shell.hyprland.workspace_name_on(self.monitor_name) or None)}
 
     def _downloads_payload(self):
@@ -352,6 +375,7 @@ class QtBarHost:
         if service is None or not config.DOWNLOAD_RING_ENABLED:
             return {"active": False, "percent": None, "progress": 0, "cuts": [], "waiting": False, "tooltip": ""}
         return service.payload
+
     def inspect(self):
         return {"state": self.snapshot(), "ready": self.ready, "geometry": self.geometry,
                 "anchors": {key: getattr(widget, "_jugoo_qt_geometry", None) for key, widget in self._anchors.items()},
@@ -359,7 +383,7 @@ class QtBarHost:
 
     def set_retract(self, pixels, keep_zone=False, slide_ms=0):
         """Target retract; the QML bar eases to it over ``slide_ms``."""
-        retract = max(0, min(55, int(pixels)))
+        retract = max(0, min(self.height, int(pixels)))
         keep_zone = bool(keep_zone)
         if retract == self.retract and keep_zone == self.retract_keep_zone:
             return
@@ -397,7 +421,6 @@ class QtBarHost:
             self.geometry = tuple(payload["geometry"])
             self.monitor_geometry = tuple(payload.get("monitor_rect", self.geometry))
             self.shell.color_service.set_bar_inset(self.geometry[3])
-            self.shell.keyboard_cat_widget._apply_bar_height(self.geometry[3])
             new = {}
             for key, rect in payload.get("anchors", {}).items():
                 widget = self._anchor(key)
@@ -410,8 +433,10 @@ class QtBarHost:
             self._anchors = new
             # Clock's outside-dismiss tracks its event surface, not its root.
             self.shell.clock_widget._hover_surface._jugoo_qt_geometry = getattr(self.shell.clock_widget, "_jugoo_qt_geometry", None)
-            self.ready = True
+            first, self.ready = not self.ready, True
             self.shell.hide()
+            if first:
+                self.shell.keyboard_cat.saludar()
             return {"ok": True}
         key = str(payload.get("target", ""))
         if kind == "dock":
@@ -470,7 +495,7 @@ class QtBarHost:
                 else: shell.toggle_session()
             elif key == "battery": shell.toggle_session()
             elif key == "cat": shell.actualizador.lanzar()
-            elif key == "cat_pet": shell.keyboard_cat_widget.pet()
+            elif key == "cat_pet": shell.keyboard_cat.caricia()
             elif key == "network": shell.ethernet_widget._on_button_press(widget, event)
             elif key == "bluetooth": shell.bluetooth_widget._on_button_press(widget, event)
             elif key == "sound": shell.toggle_notifications()

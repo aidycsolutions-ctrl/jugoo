@@ -1,22 +1,13 @@
-"""Lo que la mascota escucha fuera del teclado.
+"""¿Hay una IA trabajando? Para que el gato piense con ella. Dos pistas:
 
-- ``VigiaIA``: ¿hay una IA trabajando? Dos pistas:
-  * Claude Code y Codex escriben su conversación en archivos ``.jsonl``
-    (``~/.claude/projects/*/`` y ``~/.codex/sessions/AAAA/MM/DD/``) cada vez
-    que llega un mensaje, una herramienta o su resultado. Se vigilan con
-    monitores de Gio (inotify): sin sondeo, no cuesta nada mientras no cambian.
-    Su CPU no sirve: mientras el modelo piensa en el servidor, el proceso
-    local apenas se mueve, igual que cuando espera al usuario.
-  * Los modelos locales (Ollama, llama.cpp, LM Studio…) sí disparan la CPU al
-    generar: se mira el ``stat`` de esos procesos cada 3 s, y la lista completa
-    de ``/proc`` cada 15 s (si no hay ninguno, solo eso).
-- ``AvisoApagado``: logind avisa antes de apagar o reiniciar
-  (``PrepareForShutdown``). Con un bloqueo «delay» la sesión espera unos
-  segundos (como mucho ``InhibitDelayMaxSec``, 5 s por defecto) a que la
-  mascota se despida, venga de donde venga la orden.
-- ``primer_inicio_de_sesion``: ¿es el primer arranque de la barra en esta
-  sesión? Un archivo en ``$XDG_RUNTIME_DIR`` (se borra al apagar o salir), así
-  relanzar la barra no repite el saludo.
+- Claude Code y Codex escriben su conversación en archivos ``.jsonl``
+  (``~/.claude/projects/*/`` y ``~/.codex/sessions/AAAA/MM/DD/``) con cada
+  mensaje, herramienta o resultado. Se vigilan con monitores de Gio (inotify),
+  sin sondeo, y solo se mira que el archivo cambió, nunca lo que dice. Su CPU
+  no sirve: mientras el modelo piensa en el servidor, el proceso apenas se mueve.
+- Los modelos locales (Ollama, llama.cpp, LM Studio…) sí usan la CPU al
+  generar: se mira el ``stat`` de esos procesos cada 3 s, y la lista de
+  ``/proc`` cada 15 s (si no hay ninguno, solo eso).
 """
 
 from __future__ import annotations
@@ -108,7 +99,7 @@ class VigiaIA:
     def _ahora() -> float:
         return GLib.get_monotonic_time() / 1e6
 
-    def iniciar(self) -> None:
+    def activar(self) -> None:
         if self._activo:
             return
         self._activo = True
@@ -123,7 +114,7 @@ class VigiaIA:
         self._carpetas_id = GLib.timeout_add_seconds(600, self._refrescar_carpetas)
         self._medir_cpu()
 
-    def detener(self) -> None:
+    def cerrar(self) -> None:
         self._activo = False
         for fuente in ("_cpu_id", "_fin_id", "_carpetas_id"):
             if getattr(self, fuente):
@@ -240,106 +231,3 @@ class VigiaIA:
             self._ocupada = False
             self._al_cambiar(False)
         return False
-
-
-class AvisoApagado:
-    """Antes de apagar o reiniciar, ``al_apagar()``; luego suelta el bloqueo."""
-
-    def __init__(self, al_apagar: Callable[[], None], espera_ms: int) -> None:
-        self._al_apagar = al_apagar
-        self.espera_ms = max(0, int(espera_ms))
-        self._bus: Gio.DBusConnection | None = None
-        self._suscripcion = 0
-        self._fd = -1
-        self._soltar_id = 0
-
-    def iniciar(self) -> None:
-        if self._bus is not None:
-            return
-        try:
-            self._bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-        except GLib.Error:
-            self._bus = None
-            return
-        self._suscripcion = self._bus.signal_subscribe(
-            "org.freedesktop.login1",
-            "org.freedesktop.login1.Manager",
-            "PrepareForShutdown",
-            "/org/freedesktop/login1",
-            None,
-            Gio.DBusSignalFlags.NONE,
-            self._on_prepare,
-        )
-        self._bloquear()
-
-    def detener(self) -> None:
-        if self._soltar_id:
-            GLib.source_remove(self._soltar_id)
-            self._soltar_id = 0
-        if self._bus is not None and self._suscripcion:
-            self._bus.signal_unsubscribe(self._suscripcion)
-        self._suscripcion = 0
-        self._bus = None
-        self._soltar()
-
-    def _bloquear(self) -> None:
-        if self._bus is None or self._fd >= 0:
-            return
-        try:
-            _res, fds = self._bus.call_with_unix_fd_list_sync(
-                "org.freedesktop.login1",
-                "/org/freedesktop/login1",
-                "org.freedesktop.login1.Manager",
-                "Inhibit",
-                GLib.Variant("(ssss)", ("shutdown", "Jugoo", "La mascota se despide", "delay")),
-                GLib.VariantType("(h)"),
-                Gio.DBusCallFlags.NONE,
-                2_000,
-                None,
-                None,
-            )
-            self._fd = fds.get(0) if fds is not None and fds.get_length() else -1
-        except GLib.Error:
-            self._fd = -1
-
-    def _soltar(self) -> bool:
-        self._soltar_id = 0
-        if self._fd >= 0:
-            try:
-                os.close(self._fd)
-            except OSError:
-                pass
-            self._fd = -1
-        return False
-
-    def _on_prepare(self, _bus, _sender, _path, _iface, _signal, params) -> None:
-        try:
-            empieza = bool(params.unpack()[0])
-        except (TypeError, IndexError, AttributeError):
-            return
-        if not empieza:
-            # Apagado cancelado: listos para la próxima.
-            self._bloquear()
-            return
-        try:
-            self._al_apagar()
-        finally:
-            if self._soltar_id:
-                GLib.source_remove(self._soltar_id)
-            self._soltar_id = GLib.timeout_add(self.espera_ms, self._soltar)
-
-
-def primer_inicio_de_sesion(nombre: str = "jugoo-mascota-saludo") -> bool:
-    """True la primera vez que se pregunta en esta sesión (y deja la marca)."""
-    base = os.environ.get("XDG_RUNTIME_DIR")
-    if not base or not Path(base).is_dir():
-        return False
-    marca = Path(base) / nombre
-    try:
-        fd = os.open(marca, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        return False
-    except OSError:
-        return False
-    os.close(fd)
-    return True

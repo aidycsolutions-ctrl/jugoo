@@ -194,9 +194,48 @@ Además de aplicaciones, el buscador (MainMod+Espacio) entiende:
 - **Carpetas:** empieza con `/` (por ejemplo `/.config` o `/proyectos/juego`). Busca solo carpetas dentro de tu home y las abre con el administrador de archivos que tengas en SUPER+E; si no lo encuentra, con el del sistema.
 
 
+### Tamaño de los widgets de la barra
+
+En **Configuración → Barra → Tamaño de los widgets**, «General» agranda o encoge todos a la vez (60–130 %) y cada widget tiene además su propio control. El que muevas a mano deja de seguir al general; «Nivelar todos» los devuelve a ese número.
+
+En la misma categoría, **Alto de la barra** (30–80 px) la hace más baja o más alta. Nunca baja de lo que necesitan los widgets: 40 px con todos al 100 %, 32 px al 80 %.
+
+El bloque de la izquierda (ventana activa y música) solo se alarga mientras suena algo, para dejar sitio al visualizador.
+
 ### Actualizar el sistema
 
 Tres clics seguidos en el gato de la barra abren una terminal que actualiza el sistema: usa tu función o alias `act` (fish, bash o zsh) si la tienes; si no, `yay -Syu`, `sudo pacman -Syu` o, en Debian, `sudo apt update && sudo apt upgrade`. El progreso se ve en el círculo de descargas, que ocupa el lugar del gato mientras dura. Si ya hay una actualización abierta, tres clics te llevan a ella.
+
+El gato baila cuando suena música: Strawberry, YouTube Music en cualquier espacio, o cualquier sonido en el espacio `Musica`. Se queda quieto con algo en pantalla completa. Se apaga en Configuración → Barra → «El gato baila con la música».
+
+### Añadir un gato y sus animaciones
+
+Cada carpeta de `shell/assets/cat/keyboard/` es un gato. Dentro va una carpeta por estado y, en ella, los cuadros de la animación con un número como nombre: `1.svg`, `2.svg`, `3.svg`… en el orden en que se ven (SVG, PNG o WebP).
+
+| Carpeta | Cuándo se ve |
+| --- | --- |
+| `idle` | en reposo; es la única obligatoria |
+| `teclear` | al pulsar teclas o hacer clic |
+| `saludar` | al abrir o recargar Jugoo, al volver de la suspensión y al desbloquear |
+| `despedir` | al apagar o reiniciar, y al suspender desde el menú de Jugoo |
+| `pensar` | mientras trabaja una IA (Claude Code, Codex o un modelo local) o carga una página en el navegador (se estima por el título y los datos que bajan) |
+| `caricia` | al hacerle un clic |
+| `caminar` | de vez en cuando, si no está pasando nada más |
+| `bailar` | con música, al ritmo si se reconoce; el balanceo lo hacen todos los gatos |
+
+Si falta una carpeta o está vacía, ese gato simplemente no tiene ese estado. Con uno o dos cuadros en `teclear`, son las patas: bajan al pulsar y suben al soltar. Con tres o más es una animación que avanza con cada tecla.
+
+### Clima
+
+La barra muestra la temperatura junto al reloj; al pulsarla se abre el pronóstico. Elige tu ciudad en **Configuración → Barra → Clima**. La ubicación automática necesita GeoClue (`geoclue`) y que autorices a Jugoo, porque Hyprland no trae agente:
+
+```ini
+# /etc/geoclue/conf.d/90-jugoo.conf
+[com.jugoo.Shell]
+allowed=true
+system=true
+users=
+```
 
 
 ### Recomendaciones y estadísticas de Steam

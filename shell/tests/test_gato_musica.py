@@ -78,26 +78,81 @@ def test_vuelve_a_su_sitio_al_parar_la_musica():
     angulos = [_feed(gato, [0.0] * 24, 99999 + i * 72) for i in range(6)]
     assert angulos[3:] == [0, 0, 0]
     assert all(abs(b) <= abs(a) for a, b in zip(angulos, angulos[1:]))
-    # Sin barras (el espectro se oculta): derecho al instante.
-    _ritmo(gato)
-    assert _feed(gato, [], 200000) == 0
 
 
 def test_vuelve_a_su_sitio_si_dejan_de_llegar_cuadros():
     from PyQt6.QtTest import QTest
 
-    gato = _gato(dance=True)
+    gato = _gato(dance=True, holdMs=300)
     _ritmo(gato, frames=9)
     assert gato.property("danceAngle") != 0
-    QTest.qWait(600)
+    QTest.qWait(900)
     assert gato.property("danceAngle") == 0
 
 
 def test_apagar_el_baile_lo_endereza():
+    from PyQt6.QtTest import QTest
+
     gato = _gato(dance=True)
     _ritmo(gato)
     gato.setProperty("dance", False)
+    QTest.qWait(350)
     assert gato.property("danceAngle") == 0
+
+
+def _step(gato, now):
+    from PyQt6.QtCore import QMetaObject, Q_RETURN_ARG, Q_ARG, Qt
+
+    return QMetaObject.invokeMethod(gato, "step", Qt.ConnectionType.DirectConnection,
+                                    Q_RETURN_ARG("QVariant"), Q_ARG("QVariant", now))
+
+
+def _poses(gato, desde, hasta):
+    return {now: (_step(gato, now), gato.property("bounce")) for now in range(desde, hasta, 10)}
+
+
+def test_con_pulso_llega_a_un_lado_en_cada_golpe():
+    gato = _gato(dance=True, beat=[1000, 500])
+    tope = gato.property("maxAngle")
+    _feed(gato, [0.8] * 14, 900)
+    assert gato.property("swaying")
+    poses = _poses(gato, 1000, 5000)
+    for i, golpe in enumerate(range(2000, 5000, 500)):
+        angulo, rebote = poses[golpe]
+        assert angulo * (1 if i % 2 == 0 else -1) > tope * 0.95
+        assert rebote > 0.8 and poses[golpe + 250][1] < 0.15
+    assert max(abs(a) for a, _ in poses.values()) <= tope
+
+
+def test_otro_pulso_a_mitad_del_vaiven_no_da_saltos():
+    gato = _gato(dance=True, beat=[1000, 660])
+    tope = gato.property("maxAngle")
+    _feed(gato, [0.8] * 14, 900)
+    angulos = [_step(gato, now) for now in range(1000, 3300, 33)]
+    gato.setProperty("beat", [1130, 480])
+    angulos += [_step(gato, now) for now in range(3300, 6000, 33)]
+    assert max(abs(b - a) for a, b in zip(angulos[30:], angulos[31:])) <= tope * 0.55
+    assert max(angulos[-40:]) > tope * 0.9 and min(angulos[-40:]) < -tope * 0.9
+
+
+def test_sigue_en_el_hueco_entre_canciones_y_para_si_dura():
+    from PyQt6.QtTest import QTest
+
+    gato = _gato(dance=True, beat=[1000, 500])
+    _feed(gato, [0.8] * 14, 1000)
+    for i in range(20):  # 1,4 s de silencio y sin barras mientras reinicia la captura
+        _feed(gato, [0.0] * 14 if i % 2 else [], 1000 + i * 72)
+        assert gato.property("swaying")
+    for i in range(50):
+        _feed(gato, [0.0] * 14, 2500 + i * 72)
+    assert not gato.property("swaying") and gato.property("danceAngle") == 0
+    # Se mueve solo entre cuadros, y vuelve si dejan de llegar.
+    gato.setProperty("holdMs", 300)
+    _feed(gato, [0.8] * 14, 90000)
+    QTest.qWait(150)
+    assert gato.property("danceAngle") != 0
+    QTest.qWait(900)
+    assert gato.property("danceAngle") == 0 and gato.property("bounce") == 0
 
 
 # ------------------------------------------------------------ barra (QML)
@@ -153,7 +208,7 @@ def test_barra_gato_baila_con_el_espectro(tmp_path):
 
     def silencio():
         api._handle_push(Message(op="bar.spectrum", payload={"visible": False, "bars": [0.0] * 24}))
-        QTest.qWait(400)
+        QTest.qWait(800)
 
     try:
         api._handle_push(Message(op="bar.state", payload=estado()))
@@ -162,6 +217,8 @@ def test_barra_gato_baila_con_el_espectro(tmp_path):
         cat = window.findChild(QObject, "bar-keyboard-cat")
         sway = window.findChild(QObject, "keyboard-cat-sway")
         assert cat.property("dance") and sway.property("angle") == 0
+        assert cat.property("holdMs") > 2000
+        cat.setProperty("holdMs", 200)
 
         sonar()
         assert cat.property("danceAngle") != 0
@@ -169,6 +226,26 @@ def test_barra_gato_baila_con_el_espectro(tmp_path):
         silencio()
         assert cat.property("danceAngle") == 0
         assert sway.property("angle") == pytest.approx(0, abs=0.01)
+
+        # Música sin espectro a la vista: los niveles llegan aparte.
+        for i in range(12):
+            api._handle_push(Message(op="bar.spectrum", payload={
+                "visible": False, "bars": [0.0] * 14, "levels": [0.85 if i % 4 == 0 else 0.25] * 14}))
+            QTest.qWait(75)
+        assert cat.property("danceAngle") != 0
+        silencio()
+
+        # Con pulso conocido baila a su ritmo, no al del volumen.
+        import time
+        for _ in range(6):
+            api._handle_push(Message(op="bar.spectrum", payload={
+                "visible": True, "bars": [0.6] * 14, "beat": [1000, 500]}))
+            QTest.qWait(75)
+        bounce = window.findChild(QObject, "keyboard-cat-bounce")
+        assert cat.property("swaying") and sway.property("angle") != 0
+        assert bounce.property("yScale") < 1
+        silencio()
+        assert sway.property("angle") == 0 and bounce.property("yScale") == 1
 
         # Con las animaciones de Jugoo apagadas sigue bailando: tiene su ajuste.
         api._handle_push(Message(op="bar.state", payload=estado(animaciones=False)))

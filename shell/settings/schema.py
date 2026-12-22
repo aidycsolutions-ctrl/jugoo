@@ -7,6 +7,7 @@ from enum import Enum
 from typing import Any, Callable, Literal
 
 from .. import config as shell_config
+from . import widget_sizes
 from .task_taxonomy import default_categories_json, default_priorities_json
 from ..ui.workspace_accents import default_accent_colors_json
 
@@ -702,6 +703,34 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             section="Módulos",
         ),
         SettingDef(
+            key="barra.widget_scale",
+            category=CategoryId.BARRA,
+            label="Tamaño de los widgets",
+            description="General cambia todos a la vez, menos los que ajustes a mano.",
+            value_type="int",
+            default=shell_config.BAR_WIDGET_SCALE,
+            config_attr="BAR_WIDGET_SCALE",
+            apply=APPLY_LIVE,
+            minimum=widget_sizes.MINIMUM,
+            maximum=widget_sizes.MAXIMUM,
+            step=widget_sizes.STEP,
+            section="Tamaño de los widgets",
+            unit="%",
+            slider=True,
+        ),
+        SettingDef(
+            key="barra.widget_scales_json",
+            category=CategoryId.BARRA,
+            label="Tamaños ajustados a mano",
+            description="Widgets con tamaño propio, que no siguen al general.",
+            value_type="string",
+            default=shell_config.BAR_WIDGET_SCALES_JSON,
+            config_attr="BAR_WIDGET_SCALES_JSON",
+            apply=APPLY_LIVE,
+            choices=tuple((key, name) for key, name, _height in widget_sizes.WIDGETS),
+            section="Tamaño de los widgets",
+        ),
+        SettingDef(
             key="barra.position",
             category=CategoryId.BARRA,
             label="Posición de la barra",
@@ -718,6 +747,22 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             ),
             tier="A",
             section="Tamaño y comportamiento",
+        ),
+        SettingDef(
+            key="barra.height",
+            category=CategoryId.BARRA,
+            label="Alto de la barra",
+            description="Si los widgets no caben, la barra se queda en lo mínimo que necesitan: para bajar más, hazlos más pequeños.",
+            value_type="int",
+            default=shell_config.BAR_HEIGHT,
+            config_attr="BAR_HEIGHT",
+            apply=APPLY_LIVE,
+            minimum=widget_sizes.BAR_MINIMUM,
+            maximum=widget_sizes.BAR_MAXIMUM,
+            step=1,
+            section="Tamaño y comportamiento",
+            unit="px",
+            slider=True,
         ),
         SettingDef(
             key="barra.top_margin",
@@ -739,7 +784,7 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             key="barra.active_window_width",
             category=CategoryId.BARRA,
             label="Ancho ventana activa",
-            description="Ancho estable del bloque de ventana activa + media.",
+            description="Ancho del bloque de ventana activa y música mientras suena algo. En silencio se acorta.",
             value_type="int",
             default=shell_config.ACTIVE_WINDOW_WIDTH,
             config_attr="ACTIVE_WINDOW_WIDTH",
@@ -964,7 +1009,7 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             key="barra.keyboard_cat_dance_enabled",
             category=CategoryId.BARRA,
             label="El gato baila con la música",
-            description="Mientras suena música el gato se balancea un poco al ritmo, con el mismo nivel de audio que el visualizador. Funciona aunque apagues las animaciones de la interfaz: no añade carga.",
+            description="El gato se balancea al ritmo cuando suena Strawberry, YouTube Music o cualquier cosa en el espacio de música. Con algo en pantalla completa se queda quieto.",
             value_type="bool",
             default=shell_config.KEYBOARD_CAT_DANCE_ENABLED,
             config_attr="KEYBOARD_CAT_DANCE_ENABLED",

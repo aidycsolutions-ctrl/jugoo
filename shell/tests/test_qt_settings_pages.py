@@ -17,7 +17,8 @@ from shell.tests.qt_support import gui_application
 QML = Path(__file__).parents[1] / "qt/qml"
 # Edited inside the card of a sibling setting.
 COVERED = {"general.avatar_crop", "general.machine_image_crop", "pantalla.lock_wallpaper_path", "sddm.background_path",
-           "barra.keyboard_cat_rotation", "barra.keyboard_cat_rotation_minutes", "barra.keyboard_cat_rotation_presses"}
+           "barra.keyboard_cat_rotation", "barra.keyboard_cat_rotation_minutes", "barra.keyboard_cat_rotation_presses",
+           "barra.widget_scales_json"}
 
 
 def _items(item):
@@ -98,7 +99,7 @@ Window { width: 640; height: 700; visible: true; color: "#14142a"
 
 def test_keyboard_cat_picker_shows_each_idle_sprite_and_saves_the_click():
     from PyQt6.QtCore import Qt
-    from shell.servicios.teclado.gatos import cat_choices, standy_uri
+    from shell.servicios.teclado.gatos import cat_choices, idle_uri
 
     app = gui_application()
     registered = CenterApi()
@@ -135,8 +136,7 @@ Window { width: 640; height: 700; visible: true; color: "#14142a"
         assert cards["morado"].property("current") and not cards["blanco"].property("current")
         for name, card in cards.items():
             sprite = next(i for i in _items(card) if i.objectName() == "keyboard-cat-sprite")
-            # Pets with states (mascota.json) preview their rest frame.
-            assert sprite.property("source").toString() == standy_uri(name)
+            assert sprite.property("source").toString() == idle_uri(name)
             assert sprite.property("paintedHeight") > 0
         flick = next(i for i in items if i.property("contentY") is not None and i.property("contentHeight") is not None)
         flick.setProperty("contentY", max(0, cards["blanco"].mapToItem(flick.property("contentItem"), QPointF(0, 0)).y() - 100))
