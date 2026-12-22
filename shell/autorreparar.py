@@ -154,8 +154,10 @@ def abrir_instalador(faltan: list[str], *, forzar: bool = False) -> bool:
     )
     try:
         # Sin TTY, instalar.sh se vuelve a lanzar dentro de una terminal.
+        # Fork: --sin-hypr, porque en AidyCOS ~/.config/hypr lo gestiona
+        # apply-hypr-config.py y acomodador.py pisaría los snippets de hyprConfig.
         subprocess.Popen(
-            ["bash", str(INSTALADOR)], cwd=str(ROOT),
+            ["bash", str(INSTALADOR), "--sin-hypr"], cwd=str(ROOT),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
