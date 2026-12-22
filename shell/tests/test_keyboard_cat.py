@@ -231,6 +231,8 @@ def test_discover_falls_back_to_proc(tmp_path: Path) -> None:
 def test_keyboard_cat_assets_exist() -> None:
     assert {"blanco", "demonio_negro", "morado", "mutante", "serafin"} <= set(available_cats())
     for name in available_cats():
+        if (cats_root() / name / "mascota.json").is_file():
+            continue  # Pets with states: covered by test_mascotas.py.
         for filename in (STANDY, *FRAMES):
             assert (cats_root() / name / filename).is_file(), (name, filename)
     assert keyboard_cat_assets_dir().name == "morado"  # the default cat
@@ -369,7 +371,8 @@ def test_rotation_by_time_uses_one_timer_and_never_repeats_the_cat() -> None:
             cat.configure_rotation("time", 2, 500)  # unchanged: same timer
             assert timer.call_count == 1
             cat.configure_rotation("off", 2, 500)
-            remove.assert_called_once_with(4242)
+            # A pet with states met on the way keeps its own frame timer too.
+            remove.assert_any_call(4242)
             cat._rotation_source_id = 0
     finally:
         cat.destroy()

@@ -140,12 +140,14 @@ Window {
             readonly property bool ringOn: !!win.live.downloads && !!win.live.downloads.active
             visible: catEnabled || ringOn
             width: visible ? 51 : 0; height: parent.height
+            // Un clic: caricia (la mascota se pone feliz).
             // Tres clics seguidos: actualizar el sistema en una terminal.
             property int clicks: 0
             Timer { id: catClicks; interval: 500; onTriggered: catSlot.clicks = 0 }
             TapHandler {
                 id: catTap
                 onTapped: {
+                    if (catSlot.clicks === 0 && !catSlot.ringOn) win.send("click", "cat_pet", 1, null, {})
                     catSlot.clicks += 1
                     catClicks.restart()
                     if (catSlot.clicks < 3) return

@@ -8,6 +8,11 @@ pinned apps, bottom-aligned with the bar edge.
 
 Typing swaps paw frames on every physical key-down. While idle the cat mostly
 rests on the standy pose and only does short, infrequent wag bursts.
+
+A folder with ``mascota.json`` is a pet with states instead (see
+``servicios/teclado/mascota.py``): it types, dances while music plays, thinks
+while an AI works, greets on the first start of the session, waves goodbye
+before shutdown, walks when the workspace changes and is happy when clicked.
 """
 
 from __future__ import annotations
@@ -32,8 +37,31 @@ from ...servicios.teclado.actividad import (
     KEY_RESET,
     KEYBOARD_ACTIVITY,
     KEYBOARD_LISTENER_STATUS,
+    is_pointer_button,
 )
 from ...servicios.teclado.gatos import FRAMES, STANDY, available_cats, cat_dir
+from ...servicios.teclado.mascota import (
+    CAMINAR,
+    CARICIA,
+    DESPEDIR,
+    ETIQUETAS,
+    PENSAR,
+    SALUDAR,
+    AnimadorMascota,
+    Mascota,
+    cargar_mascota,
+    es_mascota,
+)
+from ...servicios.teclado.mascota_senales import AvisoApagado, VigiaIA, primer_inicio_de_sesion
+
+MEDIA_CHANGED = "media_changed"
+WORKSPACE_CHANGED = "workspace_changed"
+# The greeting waits until the bar is up and the configured pet is applied.
+_SALUDO_TRAS_MS = 2_000
+# Shutdown waits for the goodbye this much longer than the animation itself,
+# never more than logind's default InhibitDelayMaxSec (5 s).
+_DESPEDIDA_MARGEN_MS = 400
+_DESPEDIDA_MAX_MS = 4_500
 
 ROTATION_OFF = "off"
 ROTATION_TIME = "time"
@@ -117,6 +145,18 @@ class KeyboardCatWidget(Gtk.Box):
         self._base_style = str(shell_config.KEYBOARD_CAT_STYLE or "")
         self._assets = keyboard_cat_assets_dir(self._base_style)
         self._typing_floor = typing_floor(self._assets)
+        # Pet with states (mascota.json); None for the classic three-SVG cats.
+        self._mascota: Mascota | None = None
+        self._animador: AnimadorMascota | None = None
+        self._mascota_pixbufs: dict[str, GdkPixbuf.Pixbuf] = {}
+        self._mascota_file: Path | None = None
+        self._mascota_estado = ""
+        self._mascota_id = 0
+        self._musica = False
+        self._ia_ocupada = False
+        self._workspace_activo: int | None = None
+        self._vigia = VigiaIA(self._on_ia)
+        self._apagado = AvisoApagado(self._on_apagado, 2_000)
         self._rotation: tuple[str, int, int] = (ROTATION_OFF, 0, 0)
         self._rotation_source_id = 0
         self._presses_left = 0
@@ -145,6 +185,7 @@ class KeyboardCatWidget(Gtk.Box):
         self.pack_start(self._image, False, False, 0)
 
         self.set_tooltip_text("Gato teclado")
+        self._cargar_mascota(self._assets)
         self._reload_pixbufs(self._pixel_size)
         self._show_standy()
 
@@ -155,8 +196,11 @@ class KeyboardCatWidget(Gtk.Box):
         self._event_bus.subscribe(KEYBOARD_ACTIVITY, self._on_keyboard_activity)
         self._event_bus.subscribe(KEYBOARD_LISTENER_STATUS, self._on_listener_status)
         self._event_bus.subscribe(VOICE_LISTEN_STATUS, self._on_voice_status)
+        self._event_bus.subscribe(MEDIA_CHANGED, self._on_media)
+        self._event_bus.subscribe(WORKSPACE_CHANGED, self._on_workspace)
         self.connect("destroy", self._on_destroy)
         self._fit_source_id = GLib.idle_add(self._fit_to_bar)
+        self._saludo_id = GLib.timeout_add(_SALUDO_TRAS_MS, self._saludo_inicial)
         # AidyCOS: first calm burst after a rest, not immediately on startup.
         self._schedule_rest(_DANCE_REST_MS)
 
@@ -169,6 +213,14 @@ class KeyboardCatWidget(Gtk.Box):
         self._event_bus.unsubscribe(KEYBOARD_ACTIVITY, self._on_keyboard_activity)
         self._event_bus.unsubscribe(KEYBOARD_LISTENER_STATUS, self._on_listener_status)
         self._event_bus.unsubscribe(VOICE_LISTEN_STATUS, self._on_voice_status)
+        self._event_bus.unsubscribe(MEDIA_CHANGED, self._on_media)
+        self._event_bus.unsubscribe(WORKSPACE_CHANGED, self._on_workspace)
+        if self._saludo_id:
+            GLib.source_remove(self._saludo_id)
+            self._saludo_id = 0
+        self._cancel_mascota_timer()
+        self._vigia.detener()
+        self._apagado.detener()
         self._stop_burst()
         self._cancel_idle_timer()
         if self._bar_allocate_id:
@@ -239,6 +291,7 @@ class KeyboardCatWidget(Gtk.Box):
             return
         self._assets = folder
         self._typing_floor = typing_floor(folder)
+        self._cargar_mascota(folder)
         self._reload_pixbufs(self._pixel_size)
         if self._typing:
             self._show_frame(self._frame_index)
@@ -300,6 +353,18 @@ class KeyboardCatWidget(Gtk.Box):
 
     def _reload_pixbufs(self, pixel_size: int) -> None:
         size = max(1, min(int(pixel_size), _MAX_PIXEL_SIZE))
+        if self._mascota is not None:
+            # Every frame of the pet at bar size: a few dozen tiny pixbufs.
+            self._mascota_pixbufs = {
+                name: pixbuf
+                for name in self._mascota.archivos()
+                if (pixbuf := self._load_pixbuf(name, size)) is not None
+            }
+            self._standy = self._mascota_pixbufs.get(self._mascota.reposo)
+            self._frames = (self._standy,) if self._standy is not None else ()
+            self._image.set_size_request(size, size)
+            return
+        self._mascota_pixbufs = {}
         standy = self._load_pixbuf(STANDY, size)
         self._standy = standy
         frames = tuple(p for p in (self._load_pixbuf(name, size) for name in FRAMES) if p is not None)
@@ -329,6 +394,14 @@ class KeyboardCatWidget(Gtk.Box):
                 code = int(payload.get("code", -1))
             except (TypeError, ValueError):
                 code = -1
+        if self._animador is not None:
+            if kind == KEY_PRESS and code >= 0:
+                self._count_press()  # may rotate to a classic cat
+                # Clicks count for rotation but are not typing.
+                if self._animador is not None and not is_pointer_button(code):
+                    self._animador.tecla(self._ahora_ms())
+                    self._mascota_refrescar()
+            return
         if kind == KEY_PRESS:
             self._on_key_press(code)
         elif kind == KEY_RELEASE:
@@ -384,6 +457,8 @@ class KeyboardCatWidget(Gtk.Box):
 
     def _schedule_rest(self, delay_ms: int) -> None:
         self._cancel_idle_timer()
+        if self._animador is not None:
+            return  # The pet's own rest state does the idle motion.
         self._dance_resume_id = GLib.timeout_add(max(1, int(delay_ms)), self._begin_burst)
 
     def _cancel_idle_timer(self) -> None:
@@ -425,6 +500,9 @@ class KeyboardCatWidget(Gtk.Box):
         return True
 
     def _show_standy(self) -> None:
+        if self._animador is not None:
+            self._mascota_refrescar()
+            return
         self._typing = False
         self._event_bus.emit("keyboard_cat_frame")
         if self._standy is not None:
@@ -432,6 +510,9 @@ class KeyboardCatWidget(Gtk.Box):
             self._image.queue_draw()
 
     def _show_frame(self, index: int) -> None:
+        if self._animador is not None:
+            self._mascota_refrescar()
+            return
         if not self._frames:
             self._show_standy()
             return
@@ -455,3 +536,130 @@ class KeyboardCatWidget(Gtk.Box):
         cr.paint()
         cr.restore()
         return False
+
+    # -- pet with states ------------------------------------------------------
+
+    @staticmethod
+    def _ahora_ms() -> int:
+        return GLib.get_monotonic_time() // 1000
+
+    def _cargar_mascota(self, folder: Path) -> None:
+        mascota = cargar_mascota(folder) if es_mascota(folder) else None
+        self._mascota = mascota
+        self._cancel_mascota_timer()
+        self._mascota_file = None
+        self._mascota_estado = ""
+        if mascota is None:
+            self._animador = None
+            self._vigia.detener()
+            self._apagado.detener()
+            self.set_tooltip_text("Gato teclado")
+            return
+        self._stop_burst()
+        self._cancel_idle()
+        self._pressed_codes.clear()
+        self._animador = AnimadorMascota(mascota)
+        self._animador.pensando = self._ia_ocupada
+        if mascota.tiene(PENSAR):
+            self._vigia.iniciar()
+        else:
+            self._vigia.detener()
+        if mascota.tiene(DESPEDIR):
+            self._apagado.espera_ms = min(
+                _DESPEDIDA_MAX_MS,
+                mascota.estados[DESPEDIR].duracion_ms + _DESPEDIDA_MARGEN_MS,
+            )
+            self._apagado.iniciar()
+        else:
+            self._apagado.detener()
+        self.set_tooltip_text(mascota.nombre)
+
+    def _cancel_mascota_timer(self) -> None:
+        if self._mascota_id:
+            GLib.source_remove(self._mascota_id)
+            self._mascota_id = 0
+
+    def _on_mascota_tick(self) -> bool:
+        self._mascota_id = 0
+        self._mascota_refrescar()
+        return False
+
+    def _mascota_refrescar(self) -> None:
+        """Show the frame the pet's state asks for; one timer, only if moving."""
+        animador, mascota = self._animador, self._mascota
+        if animador is None or mascota is None:
+            return
+        animador.musica = self._musica and bool(getattr(shell_config, "KEYBOARD_CAT_DANCE_ENABLED", True))
+        archivo, espera = animador.actualizar(self._ahora_ms())
+        self._cancel_mascota_timer()
+        if espera is not None:
+            self._mascota_id = GLib.timeout_add(max(15, int(espera)), self._on_mascota_tick)
+        if animador.estado != self._mascota_estado:
+            self._mascota_estado = animador.estado
+            etiqueta = ETIQUETAS.get(animador.estado, "")
+            self.set_tooltip_text(f"{mascota.nombre} — {etiqueta}" if etiqueta else mascota.nombre)
+        path = mascota.carpeta / archivo
+        pixbuf = self._mascota_pixbufs.get(archivo)
+        self._typing = False
+        if path == self._mascota_file and pixbuf is self._shown_pixbuf:
+            return
+        # Same frame at a new bar size only needs a repaint here, not on Qt.
+        if path != self._mascota_file:
+            self._mascota_file = path
+            self._event_bus.emit("keyboard_cat_frame")
+        self._shown_pixbuf = pixbuf
+        self._image.queue_draw()
+
+    def _disparar(self, estado: str) -> bool:
+        if self._animador is None or not self._animador.disparar(estado, self._ahora_ms()):
+            return False
+        self._mascota_refrescar()
+        return True
+
+    def pet(self) -> None:
+        """Clicked on the bar: the pet is happy; a classic cat wags once."""
+        if self._animador is not None:
+            self._disparar(CARICIA)
+        elif not self._pressed_codes:
+            self._cancel_idle_timer()
+            self._begin_burst()
+
+    def _saludo_inicial(self) -> bool:
+        self._saludo_id = 0
+        # Only the first bar start of the session greets (not a relaunch), and
+        # only if a pet with a greeting is showing by then.
+        if self._mascota is not None and self._mascota.tiene(SALUDAR) and primer_inicio_de_sesion():
+            self._disparar(SALUDAR)
+        return False
+
+    def _on_apagado(self) -> None:
+        self._disparar(DESPEDIR)
+
+    def _on_ia(self, ocupada: bool) -> None:
+        self._ia_ocupada = bool(ocupada)
+        if self._animador is not None:
+            self._animador.pensando = self._ia_ocupada
+            self._mascota_refrescar()
+
+    def _on_media(self, snapshot: object) -> None:
+        players = getattr(snapshot, "players", ()) or ()
+        musica = any(getattr(player, "status", "") == "playing" for player in players)
+        if musica == self._musica:
+            return
+        self._musica = musica
+        self._mascota_refrescar()
+
+    def _on_workspace(self, snapshot: object) -> None:
+        activo = next(
+            (
+                getattr(ws, "id", None)
+                for ws in getattr(snapshot, "workspaces", ()) or ()
+                if getattr(ws, "active", False) and not getattr(ws, "is_special", False)
+            ),
+            None,
+        )
+        if activo is None or activo == self._workspace_activo:
+            return
+        anterior, self._workspace_activo = self._workspace_activo, activo
+        if anterior is not None:
+            self._disparar(CAMINAR)
