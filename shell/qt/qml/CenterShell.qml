@@ -154,12 +154,6 @@ Item {
                                 onClicked: CenterApi.setCategory(modelData.id)
                             }
                         }
-                        NavButton {
-                            Layout.fillWidth: true
-                            text: "Atajos personalizados"
-                            active: CenterApi.view === "settings" && CenterApi.category === "atajos"
-                            onClicked: CenterApi.setCategory("atajos")
-                        }
                     }
                 }
             }

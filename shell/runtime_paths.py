@@ -91,11 +91,6 @@ def settings_path() -> Path:
     return xdg_data_dir() / "settings.json"
 
 
-def wallpaper_dir() -> Path:
-    """Installed desktop wallpaper copies (``current.<ext>``)."""
-    return xdg_data_dir() / "wallpapers"
-
-
 def desktop_icons_path() -> Path:
     """User desktop shortcuts (independent of ``pinned-apps.json``)."""
     return xdg_data_dir() / DESKTOP_ICONS_PATH

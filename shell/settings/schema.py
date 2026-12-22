@@ -404,36 +404,6 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             section="Fondo de escritorio",
         ),
         SettingDef(
-            key="escritorio.wallpaper_path",
-            category=CategoryId.PANTALLA,
-            label="Fondo de escritorio",
-            description=(
-                "Imagen JPG/PNG/WEBP. Jugoo guarda una copia y la aplica "
-                "con swaybg (o hyprpaper) al instante y al arrancar."
-            ),
-            value_type="path",
-            default="",
-            apply=APPLY_LIVE,
-            tier="A",
-            section="Fondo de escritorio",
-        ),
-        SettingDef(
-            key="escritorio.wallpaper_fill",
-            category=CategoryId.PANTALLA,
-            label="Escalado del fondo",
-            description="Recortar para llenar (crop), ajustar completo (fit) o estirar.",
-            value_type="choice",
-            default="crop",
-            choices=(
-                ("crop", "Recortar (crop)"),
-                ("fit", "Ajustar (fit)"),
-                ("stretch", "Estirar"),
-            ),
-            apply=APPLY_LIVE,
-            tier="A",
-            section="Fondo de escritorio",
-        ),
-        SettingDef(
             key="escritorio.icons_enabled",
             category=CategoryId.PANTALLA,
             label="Mostrar iconos del escritorio",

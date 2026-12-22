@@ -62,6 +62,7 @@ class SettingsStore:
         if not isinstance(values, dict):
             # Accept flat legacy-style {key: value} files too.
             values = payload if "version" not in payload else {}
+        values = _migrate_legacy(values)
         for key, value in values.items():
             if key not in self._defs:
                 continue
@@ -127,6 +128,22 @@ class SettingsStore:
 
     def definition(self, key: str) -> SettingDef:
         return self._defs[key]
+
+
+# Claves que se fueron y a dónde va su valor (si la nueva aún no tiene uno).
+_LEGACY_KEYS = {
+    # El fondo del fork (swaybg) se quitó: Pantalla usa el cambiador de prime.
+    "escritorio.wallpaper_path": "pantalla.desktop_wallpaper_path",
+}
+
+
+def _migrate_legacy(values: dict[str, Any]) -> dict[str, Any]:
+    migrated = dict(values)
+    for old, new in _LEGACY_KEYS.items():
+        value = migrated.pop(old, None)
+        if value and not migrated.get(new):
+            migrated[new] = value
+    return migrated
 
 
 def _clone(value: Any) -> Any:

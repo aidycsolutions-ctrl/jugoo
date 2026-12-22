@@ -91,4 +91,3 @@ kdeconnect                                | kdeconnect
 # Control remoto desde el navegador del móvil: bash scripts/setup-remote-input.sh (abrir 8765 TCP)
 openssl wtype                             | openssl wtype
 # Fondo de escritorio desde Configuraciones → Tema
-swaybg                                    | swaybg
