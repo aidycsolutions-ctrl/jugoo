@@ -170,8 +170,17 @@ def test_barra_gato_baila_con_el_espectro(tmp_path):
         assert cat.property("danceAngle") == 0
         assert sway.property("angle") == pytest.approx(0, abs=0.01)
 
-        # Animaciones de Jugoo apagadas, o el ajuste propio: quieto.
-        for apagado in (estado(animaciones=False), estado(dance=False), estado(descargando=True)):
+        # Con las animaciones de Jugoo apagadas sigue bailando: tiene su ajuste.
+        api._handle_push(Message(op="bar.state", payload=estado(animaciones=False)))
+        QTest.qWait(50)
+        assert cat.property("dance")
+        sonar()
+        assert cat.property("danceAngle") != 0 and sway.property("angle") != 0
+        silencio()
+        assert sway.property("angle") == 0
+
+        # El ajuste propio apagado, o el círculo de descargas: quieto.
+        for apagado in (estado(dance=False), estado(descargando=True)):
             api._handle_push(Message(op="bar.state", payload=apagado))
             QTest.qWait(50)
             assert not cat.property("dance")
