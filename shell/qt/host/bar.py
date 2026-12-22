@@ -17,7 +17,6 @@ from gi.repository import GLib
 
 from ... import config
 from ...runtime_paths import xdg_data_dir
-from ...identity import assets_dir
 from ...models import compose_workspace_blocks
 from ...servicios.audio.audio import audio_output_icon_name
 from ...ui.theme import active_theme
@@ -203,7 +202,7 @@ class QtBarHost:
         )
         name = f"keyboard_frame{cat._frame_index + 1}.svg" if active else "keyboard_standy.svg"
         return {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat._typing,
-                "source": (assets_dir() / "cat/keyboard" / name).as_uri()}
+                "floor": cat._typing_floor, "source": (cat._assets / name).as_uri()}
 
     def _tray_icon(self, item):
         pixbuf = item.icon_pixbuf
