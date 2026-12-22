@@ -45,7 +45,10 @@ _FRONTENDS = {"yay": "yay", "paru": "paru", "pamac": "pamac"}
 
 def procesos_por_nombre(nombres: set[str], proc: Path = Path("/proc")) -> list[tuple[int, list[str]]]:
     lector = Lector(proc)
-    return [(p.pid, lector.argv(p.pid)) for p in tabla(proc).values() if p.comm in nombres]
+    # Lo que lanza la propia barra (el plan de apt o pacman) no es una descarga.
+    propio = os.getpid()
+    return [(p.pid, lector.argv(p.pid)) for p in tabla(proc).values()
+            if p.comm in nombres and p.ppid != propio]
 
 
 def _ancestros(pid: int, proc: Path = Path("/proc"), niveles: int = 6) -> list[tuple[str, str]]:
@@ -155,7 +158,28 @@ def orden_pacman(argv: list[str]) -> Orden | None:
     return Orden(plan + extra + ["--"] + objetivos, None)
 
 
+# Consultas de apt que no descargan ni instalan. Son las que lanza la propia barra
+# para calcular el plan: seguirlas lanzaba otras dos por cada una, sin fin.
+_APT_CONSULTA = {"--print-uris", "--simulate", "--just-print", "--dry-run", "--recon", "--no-act"}
+
+
+def _apt_solo_consulta(argv: list[str]) -> bool:
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        i += 1
+        if arg in _APT_VALOR:
+            i += 1
+        elif arg in _APT_CONSULTA:
+            return True
+        elif re.fullmatch(r"-[a-zA-Z]+", arg) and arg[1] not in "oct" and "s" in arg:
+            return True  # -s, también agrupada: -qqs
+    return False
+
+
 def orden_apt(argv: list[str]) -> Orden | None:
+    if _apt_solo_consulta(argv):
+        return None
     programa = Path(argv[0]).name if argv else ""
     operacion = None
     banderas: list[str] = []

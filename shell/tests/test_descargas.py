@@ -273,6 +273,31 @@ def test_apt_desde_aidycos(tmp_path, monkeypatch):
 
 # ------------------------------------------------------------ externos y servicio
 
+@pytest.mark.parametrize("argv", [
+    ["apt-get", "-y", "install", "curl"],
+    ["apt-get", "install", "--download-only", "-o", "DPkg::Lock::Timeout=300", "-y", "pipx"],
+    ["apt", "upgrade"],
+])
+def test_apt_no_sigue_sus_propias_consultas(argv):
+    """Cada consulta lanzaba otras dos: cientos de apt-get hasta trabar el equipo."""
+    orden = orden_apt(argv)
+    assert orden is not None
+    assert orden_apt(orden.plan) is None and orden_apt(orden.contar) is None
+    assert orden_apt(["apt-get", "-qqs", "install", "curl"]) is None
+
+
+def test_ignora_lo_que_lanza_la_propia_barra(tmp_path):
+    import os
+
+    from shell.servicios.descargas.paquetes import procesos_por_nombre
+
+    proc = _proc(tmp_path, {
+        70: ("pacman", ["pacman", "-Syu"], 1),
+        71: ("pacman", ["pacman", "-Sup"], os.getpid()),
+    })
+    assert procesos_por_nombre({"pacman"}, proc) == [(70, ["pacman", "-Syu"])]
+
+
 def test_carpeta_progreso(tmp_path):
     (tmp_path / "aidycos.json").write_text('{"titulo": "AidyCOS", "progreso": 0.4}')
     (tmp_path / "otro.json").write_text('{"titulo": "Otro"}')
