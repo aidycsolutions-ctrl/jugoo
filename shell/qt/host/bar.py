@@ -11,6 +11,7 @@ import json
 import math
 import socket
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 from gi.repository import GLib
@@ -195,6 +196,12 @@ class QtBarHost:
 
     def _cat_payload(self):
         cat = self.shell.keyboard_cat_widget
+        frame = getattr(cat, "_mascota_file", None)
+        if isinstance(frame, Path):
+            # Pet with states: whole sprites, no paw below the bar floor.
+            return {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": False,
+                    "dance": config.KEYBOARD_CAT_DANCE_ENABLED,
+                    "floor": 1.0, "source": frame.as_uri()}
         active = bool(
             getattr(cat, "_typing", False)
             or getattr(cat, "_pressed_codes", ())
@@ -458,6 +465,7 @@ class QtBarHost:
                 else: shell.toggle_session()
             elif key == "battery": shell.toggle_session()
             elif key == "cat": shell.actualizador.lanzar()
+            elif key == "cat_pet": shell.keyboard_cat_widget.pet()
             elif key == "network": shell.ethernet_widget._on_button_press(widget, event)
             elif key == "bluetooth": shell.bluetooth_widget._on_button_press(widget, event)
             elif key == "sound": shell.toggle_notifications()
