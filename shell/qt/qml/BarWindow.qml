@@ -159,6 +159,9 @@ Window {
                 visible: catSlot.catEnabled && opacity > 0
                 typing: !!win.live.cat && !!win.live.cat.typing
                 source: win.live.cat ? win.live.cat.source || "" : ""
+                // Sways with the music while the spectrum has sound.
+                levels: win.spectrum && win.spectrum.visible ? win.spectrum.bars || [] : []
+                dance: Theme.animations && catSlot.catEnabled && !catSlot.ringOn && !!win.live.cat && win.live.cat.dance !== false
                 opacity: catSlot.ringOn ? 0 : 1
                 scale: catSlot.ringOn ? 0.35 : catTap.pressed ? 0.88 : 1
                 Behavior on opacity { enabled: Theme.animations; NumberAnimation { duration: Theme.duration(260); easing.type: Easing.InOutCubic } }
