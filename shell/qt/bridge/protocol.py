@@ -39,6 +39,8 @@ KNOWN_OPS = frozenset(
         "night_mode.status",
         "sddm.action",
         "sddm.changed",
+        "printers.action",
+        "printers.changed",
         "shortcuts.snapshot",
         "shortcuts.add",
         "shortcuts.update",
@@ -118,6 +120,11 @@ KNOWN_OPS = frozenset(
     }
 )
 
+# Configuración → Impresoras (shell/qt/host/printers.py). ``status`` only reads.
+PRINTER_ACTIONS = frozenset({
+    "status", "refresh", "default", "enable", "disable", "clear", "manager", "web",
+    "apply_catalog", "import_catalog", "publish", "share_local",
+})
 _TASK_ACTIONS = frozenset({"view", "toggle", "delete", "snooze", "save", "sync", "login", "logout"})
 _SHOW_VIEWS = frozenset({"search", "settings", "clipboard", "emoji", "notifications", "network", "bluetooth", "power", "tasks", "steam", "notes"})
 
@@ -491,6 +498,16 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
             raise BridgeError(f"{op}.key must be a sound setting")
         if not isinstance(payload.get("title", ""), str):
             raise BridgeError(f"{op}.title must be a string")
+        return
+
+    if op == "printers.action":
+        if payload.get("kind") not in PRINTER_ACTIONS:
+            raise BridgeError("printers.action.kind is not a printer action")
+        for field in ("name", "path"):
+            if not isinstance(payload.get(field, ""), str) or len(payload.get(field, "")) > 4096:
+                raise BridgeError(f"printers.action.{field} must be a string")
+        if not isinstance(payload.get("include_local", False), bool):
+            raise BridgeError("printers.action.include_local must be a boolean")
         return
 
     if op == "sddm.action":

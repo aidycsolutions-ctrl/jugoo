@@ -155,6 +155,14 @@ Item {
                     sourceComponent: ShortcutSettings { width: settingsColumn.width }
                 }
 
+                // —— Impresoras (no SettingDef behind them) ——
+                Loader {
+                    Layout.fillWidth: true
+                    active: root.categoryId === "impresoras"
+                    visible: active
+                    sourceComponent: PrintersEditor {}
+                }
+
                 // —— Pantalla: monitores (no SettingDef behind them) ——
                 Loader {
                     Layout.fillWidth: true
