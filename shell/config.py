@@ -214,6 +214,11 @@ BATTERY_VISIBILITY = "auto"
 BATTERY_LOW_PERCENT = 20
 BATTERY_CRITICAL_PERCENT = 10
 
+# Weather in the bar (MET Norway). The chosen city always wins over GeoClue.
+CLIMA_MOSTRAR = True
+CLIMA_AUTOMATICA = True
+CLIMA_UNIDAD = "c"
+
 # Control center popup.
 CONTROL_CENTER_POPUP_OFFSET = 6
 CONTROL_CENTER_POPUP_WIDTH = 400
