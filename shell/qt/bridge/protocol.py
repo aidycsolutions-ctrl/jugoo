@@ -61,6 +61,7 @@ KNOWN_OPS = frozenset(
         "emoji.snapshot",
         "emoji.select",
         "notifications.snapshot",
+        "notifications.app_rules",
         "notifications.resize",
         "notifications.toasts",
         "volume.osd",

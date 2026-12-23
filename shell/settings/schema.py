@@ -64,7 +64,7 @@ CATEGORY_META: dict[CategoryId, tuple[str, str]] = {
     ),
     CategoryId.BARRA: ("Barra", "Módulos, reloj, workspaces, apps ancladas y bandeja"),
     CategoryId.PANELES: ("Paneles y portapapeles", "Buscador, emoji e historial del portapapeles"),
-    CategoryId.NOTIFICACIONES: ("Notificaciones", "Avisos emergentes, duración, agrupación e historial"),
+    CategoryId.NOTIFICACIONES: ("Notificaciones", "Bloqueos de apps, avisos emergentes, duración, agrupación e historial"),
     CategoryId.MULTIMEDIA: (
         "Sonido y multimedia",
         "Sonidos de Jugoo, volumen, reproductor y visualizador",
@@ -252,7 +252,7 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             key="tema.active",
             category=CategoryId.APARIENCIA,
             label="Tema activo",
-            description="Identidad visual de Jugoo (TOML en themes/).",
+            description="Colores, fondo, bordes y transparencia de todo Jugoo. Cada archivo de themes/ es un tema.",
             value_type="choice",
             default=shell_config.ACTIVE_THEME,
             config_attr="ACTIVE_THEME",
@@ -1034,8 +1034,8 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             category=CategoryId.BARRA,
             label="Indicador de batería",
             description=(
-                "Automático muestra el widget solo si hay batería "
-                "(portátil). En PC de escritorio permanece oculto."
+                "Nivel en el aro del botón de sesión y porcentaje al lado. "
+                "Automático lo muestra solo si hay batería (portátil)."
             ),
             value_type="choice",
             default=shell_config.BATTERY_VISIBILITY,

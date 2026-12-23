@@ -43,7 +43,7 @@ from ...runtime_paths import (
     notification_icons_dir,
     notifications_history_path,
 )
-from .notification_app import notification_app_key
+from .notification_app import UNNAMED_APP, notification_app_key, snapshot_app_key
 from .notification_hints import (
     forwarded_notification_fields,
     normalize_hints,
@@ -229,7 +229,7 @@ class NotificationStore:
 
         snapshot = NotificationSnapshot(
             id=notification_id,
-            app_name=app_name or "Application",
+            app_name=app_name or UNNAMED_APP,
             app_icon=app_icon or "",
             icon_name=icon_name or "",
             image_path=image_path or "",
@@ -414,10 +414,7 @@ class NotificationService:
         return tuple(sorted(self._blocked_apps))
 
     def app_key_for(self, snapshot: NotificationSnapshot) -> str:
-        return notification_app_key(
-            app_name=snapshot.app_name,
-            app_icon=snapshot.app_icon,
-        )
+        return snapshot_app_key(snapshot)
 
     def is_app_sound_muted(self, app_key: str) -> bool:
         return str(app_key).casefold() in self._sound_muted_apps
@@ -1086,7 +1083,11 @@ class NotificationService:
         )
         app_name_text = forwarded.app_name
         app_icon_text = str(app_icon or "")
-        app_key = notification_app_key(app_name=app_name_text, app_icon=app_icon_text)
+        app_key = notification_app_key(
+            app_name=app_name_text,
+            app_icon=app_icon_text,
+            desktop_entry=str(hints.get("desktop-entry") or ""),
+        )
         if self.is_app_blocked(app_key):
             self._log(
                 f"Notify blocked app={app_name_text!r} summary={str(summary or '')!r}"

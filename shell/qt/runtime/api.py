@@ -62,6 +62,7 @@ class CenterApi(QObject):
     radialJsonChanged = pyqtSignal()
     notificationPopupHeightChanged = pyqtSignal()
     notificationsJsonChanged = pyqtSignal()
+    appRulesJsonChanged = pyqtSignal()
     notificationsGroupJsonChanged = pyqtSignal()
     notificationsAnchorJsonChanged = pyqtSignal()
     notificationsPointerInsideChanged = pyqtSignal()
@@ -118,6 +119,7 @@ class CenterApi(QObject):
         self._radial_json = '{"visible":false}'
         self._notification_popup_height = 540
         self._notifications_json = "{}"
+        self._app_rules_json = "{}"
         self._notifications_group_json = '{"open":false,"items":[]}'
         self._notifications_anchor_json = "{}"
         self._notif_history_hover = False
@@ -641,6 +643,11 @@ class CenterApi(QObject):
     def notificationsJson(self) -> str:
         return self._notifications_json
 
+    @pyqtProperty(str, notify=appRulesJsonChanged)
+    def appRulesJson(self) -> str:
+        """Apps muted or blocked in notifications: {muted: [...], blocked: [...]}."""
+        return self._app_rules_json
+
     @pyqtProperty(str, notify=notificationsGroupJsonChanged)
     def notificationsGroupJson(self) -> str:
         return self._notifications_group_json
@@ -852,6 +859,24 @@ class CenterApi(QObject):
         from ...servicios.teclado.gatos import idle_uri
 
         return idle_uri(name)
+
+    @pyqtSlot(result=str)
+    def themeCatalog(self) -> str:
+        """Every theme in themes/, whole, so its card can be drawn with it.
+
+        Read from the files each time: a new theme shows up without a restart.
+        """
+        from dataclasses import asdict
+
+        from ...identity import project_root
+        from ...ui.theme_model import theme_catalog
+        from ..bridge.serialize import serialize_theme_tokens
+
+        return json.dumps([
+            {"key": entry.key, "name": entry.theme.name if entry.theme else entry.key, "error": entry.error,
+             "theme": serialize_theme_tokens(asdict(entry.theme.colors), theme=entry.theme) if entry.theme else None}
+            for entry in theme_catalog(project_root() / "themes")
+        ], ensure_ascii=False)
 
     @pyqtSlot(str, result=str)
     def pickFile(self, title: str) -> str:
@@ -1143,6 +1168,20 @@ class CenterApi(QObject):
         data = self._safe_request("notifications.snapshot", {})
         if data:
             self._apply_notifications_payload(data)
+
+    @pyqtSlot()
+    def refreshAppRules(self) -> None:
+        data = self._safe_request("notifications.app_rules", {})
+        if data:
+            self._apply_app_rules(data)
+
+    def _apply_app_rules(self, payload: dict[str, Any]) -> None:
+        text = json.dumps(
+            {name: payload.get(name) or [] for name in ("muted", "blocked")}, ensure_ascii=False
+        )
+        if text != self._app_rules_json:
+            self._app_rules_json = text
+            self.appRulesJsonChanged.emit()
 
     @pyqtSlot(int)
     def notificationsMarkRead(self, note_id: int) -> None:
@@ -1462,6 +1501,9 @@ class CenterApi(QObject):
             return
         if op == "notifications.changed":
             self._apply_notifications_payload(payload)
+            return
+        if op == "notifications.app_rules":
+            self._apply_app_rules(payload)
             return
         if op == "notifications.group":
             self._apply_notifications_group_payload(payload)
