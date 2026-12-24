@@ -32,6 +32,19 @@ Los popups anclados a un bloque de la barra son ventanas normales. Jugoo publica
 - **Foco**: la carta recibe el puntero (rueda incluida) pero no el foco de teclado (`no_follow_mouse`), así que el borde del popup no cambia al cruzar.
 - **Movimiento**: lo hace Hyprland con `windowsMove`; Jugoo envía una sola orden por salida o vuelta.
 
+## Cronómetro y temporizador: una ventana que no se cierra sola
+
+Clic derecho en la hora la abre y la cierra (el izquierdo sigue siendo el calendario). No es un panel: como las notas flotantes, no pasa por `show`/`hide` del centro Qt, así que un clic fuera no la toca. Se cierra con ✕, Esc u otro clic derecho, y sigue contando cerrada. Su regla de Hyprland (`SHELL-QT-CRONO`) la fija en todos los workspaces.
+
+- [`shell/qt/runtime/crono.py`](../../shell/qt/runtime/crono.py): la cuenta, con `CLOCK_BOOTTIME`.
+- [`shell/qt/qml/CronoWindow.qml`](../../shell/qt/qml/CronoWindow.qml) y [`crono/TimeWheel.qml`](../../shell/qt/qml/crono/TimeWheel.qml): el aro, las ruletas y el balanceo.
+- [`shell/servicios/audio/chasquido.py`](../../shell/servicios/audio/chasquido.py): el chasquido y la alarma, por un solo canal de libpulse. No usar `pw-play` por segundo: cada proceso despierta al servicio de audio.
+- [`shell/qt/host/crono.py`](../../shell/qt/host/crono.py): dónde se abre y el aviso al terminar.
+
+## Entrada de la barra
+
+Al aparecer (inicio de sesión o reinicio) la barra cae vacía y sus bloques llegan uno a uno. El orden y el estilo de cada bloque están en la lista `pieces` de [`BarWindow.qml`](../../shell/qt/qml/BarWindow.qml); los estilos (`hit`, `fromRight`, `fade`, `flip`, `drop`, `rise`, `fromLeft`, `stretch`, `roll`, `stamp`), en [`bar/Arrival.qml`](../../shell/qt/qml/bar/Arrival.qml). Un `Loader` la carga solo mientras dura. Con las animaciones apagadas, o detrás de una ventana a pantalla completa, la barra sale entera.
+
 ## Dónde localizar cada popup
 
 | Popup | Widget | Controller o dueño |

@@ -89,6 +89,7 @@ class QtBarHost:
         self.retract_keep_zone = False
         self.retract_ms = 0
         self.ready = False
+        self._greeted = False
         from .tray_menu import QtTrayMenu
         self.menu = QtTrayMenu(self)
         from .app_dock import AppDock
@@ -436,6 +437,10 @@ class QtBarHost:
             first, self.ready = not self.ready, True
             self.shell.hide()
             if first:
+                self._greeted = False
+            # While the bar puts itself together the cat is not there yet.
+            if not self._greeted and not payload.get("entering"):
+                self._greeted = True
                 self.shell.keyboard_cat.saludar()
             return {"ok": True}
         key = str(payload.get("target", ""))
@@ -499,7 +504,11 @@ class QtBarHost:
             elif key == "bluetooth": shell.bluetooth_widget._on_button_press(widget, event)
             elif key == "sound": shell.toggle_notifications()
             elif key == "tasks": shell.tasks_widget._on_button_clicked()
-            elif key == "clock": shell.clock_widget._toggle_calendar()
+            elif key == "clock":
+                if button == 3:
+                    rect = payload.get("rect")
+                    self.center.crono.toggle(dict(zip(("x", "y", "width", "height"), rect)) if rect else None)
+                else: shell.clock_widget._toggle_calendar()
             elif key == "weather":
                 rect = payload.get("rect")
                 shell.control_center_controller.toggle_weather_panel(
