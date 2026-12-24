@@ -96,6 +96,11 @@ def desktop_icons_path() -> Path:
     return xdg_data_dir() / DESKTOP_ICONS_PATH
 
 
+def vetoed_cats_path() -> Path:
+    """Bar cats this user never wants to see, one per line. Jugoo only adds to it."""
+    return xdg_data_dir() / "gatos-vetados.txt"
+
+
 def user_app_shortcuts_path() -> Path:
     """User shortcuts (JSON source of truth; the Hyprland Lua file is generated)."""
     return xdg_data_dir() / "user-app-shortcuts.json"
