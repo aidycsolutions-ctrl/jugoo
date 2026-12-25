@@ -803,6 +803,9 @@ class ShellApplication(Gtk.Window):
         return error is None
 
     def toggle_launcher(self) -> None:
+        if self.qt_center.showing("search"):
+            self.qt_center.hide()
+            return
         self.ai_prompt_controller.close()
         self.voice_listen_controller.close()
         self.pickers_controller.close_pickers()
@@ -1027,6 +1030,10 @@ class ShellApplication(Gtk.Window):
         self.media_controller.toggle_popup()
 
     def toggle_settings(self) -> None:
+        # Before closing the rest, which would hide it and make this open it again.
+        if self.qt_center.showing("settings"):
+            self.qt_center.hide()
+            return
         self.ai_prompt_controller.close()
         self.voice_listen_controller.close()
         self.pickers_controller.close_pickers()

@@ -15,6 +15,14 @@
 | Bandeja | [`shell/servicios/bandeja/tray.py`](../../shell/servicios/bandeja/tray.py) | D-Bus StatusNotifierItem |
 | Clima | [`shell/servicios/clima/servicio.py`](../../shell/servicios/clima/servicio.py) | MET Norway (pronóstico), Nominatim (nombres de lugar), GeoClue 2 (ciudad automática) |
 
+## Conexión Wi-Fi
+
+- En este fork `connect_wifi` va por `nmcli` (perfiles guardados, compartir y
+  olvidar redes), no por el D-Bus de prime (`0d0f7ad`): al sincronizar se
+  conserva `servicios/red/network.py` del fork y no se trae `test_wifi_connect.py`.
+- La ventana de red sí es la de prime: solo necesita `wifi_connection_target` y
+  `wifi_connection_error`. Si falla, vuelve a pedir la contraseña.
+
 ## Clima
 
 - La ciudad elegida en Configuración › Barra › Clima manda. Sin ciudad y con
