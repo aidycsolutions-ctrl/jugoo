@@ -356,6 +356,21 @@ def test_chip_solo_mientras_cuenta_con_la_ventana_cerrada(chip, crono, reloj):
     assert not pieza.property("shown")  # en pausa vuelve a la ventana, no al gato
 
 
+def test_chip_cada_segundo_golpea_los_digitos_que_cambian(chip, crono, reloj):
+    crono.stopwatch.toggle()
+    digitos = chip.pieza.findChild(QObject, "bar-crono-stopwatch")
+    _pasar(crono.stopwatch, reloj, 1)
+    minutos, segundos = digitos.property("forces").toVariant()
+    assert abs(segundos) == 34 and abs(minutos) == 9
+    assert esperar(lambda: abs(digitos.property("wave")) > 0.2)
+    assert esperar(lambda: digitos.property("wave") == 0)  # y se queda quieto
+    _pasar(crono.stopwatch, reloj, 1)
+    assert digitos.property("forces").toVariant()[1] == -segundos  # del otro lado
+    chip.raiz.findChild(QObject, "bar").setProperty("onDuty", False)
+    _pasar(crono.stopwatch, reloj, 1)
+    assert digitos.property("wave") == 0  # escondida no pinta
+
+
 def test_chip_clic_abre_en_el_reloj_que_cuenta(chip, crono):
     crono.mode = "alarm"
     crono.timer.toggle()
