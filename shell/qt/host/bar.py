@@ -211,10 +211,11 @@ class QtBarHost:
 
     def _cat_payload(self):
         cat = self.shell.keyboard_cat
+        shortest, longest = cat.minutos_paseo or (0, 0)
         return {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat.tecleando, "dance": self._cat_dances(),
                 "floor": cat.gato.suelo, "tall": cat.gato.alto, "source": cat.cuadro.as_uri() if cat.cuadro else "",
                 "paw": zarpa(cat.gato.carpeta), "walk": cat.viaje, "walk_pose": cat.pose, "walk_turned": cat.girado,
-                "walk_minutes": cat.minutos_paseo}
+                "walk_minutes": shortest, "walk_minutes_max": longest}
 
     def _cat_dances(self):
         """Only with music, and never behind a fullscreen window."""

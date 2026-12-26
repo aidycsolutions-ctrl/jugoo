@@ -88,11 +88,13 @@ class GatoTeclado:
         return bool(self.viaje) and (not self.pose or self.cuadro != self.gato.estados[CAMINAR][0])
 
     @property
-    def minutos_paseo(self) -> int:
-        """Cada cuánto pasea por la barra; 0 si está apagado o no sabe caminar."""
+    def minutos_paseo(self) -> tuple[int, int] | None:
+        """Entre cuántos minutos espera para pasear por la barra; None si está
+        apagado o no sabe caminar."""
         if not shell_config.KEYBOARD_CAT_WALK_ENABLED or not self.gato.tiene(CAMINAR):
-            return 0
-        return max(1, int(shell_config.KEYBOARD_CAT_WALK_MINUTES))
+            return None
+        minimo = max(1, int(shell_config.KEYBOARD_CAT_WALK_MINUTES))
+        return minimo, max(minimo, int(shell_config.KEYBOARD_CAT_WALK_MINUTES_MAX))
 
     # —— ciclo de vida ——
     def activar(self, activo: bool) -> None:

@@ -211,7 +211,7 @@ Tres clics seguidos en el gato de la barra abren una terminal que actualiza el s
 
 El gato baila cuando suena música: Rustica, YouTube Music en cualquier espacio, o cualquier sonido en el espacio `Musica`. Se queda quieto con algo en pantalla completa. Se apaga en Configuración → Gatos → «El gato baila con la música».
 
-De vez en cuando sale a pasear y se queda en otro sitio de la barra: junto al lanzador, a un lado u otro de los espacios de trabajo o junto al sonido. Tres clics derechos seguidos lo sacan a pasear en el momento, también con los paseos apagados, y la cuenta hasta el siguiente vuelve a empezar. Mientras camina no se le puede pulsar ni cambia de gato. Se apaga, o se elige cada cuántos minutos sale, en Configuración → Gatos → «El gato pasea por la barra».
+De vez en cuando sale a pasear y se queda en otro sitio de la barra: junto al lanzador, a un lado u otro de los espacios de trabajo o junto al sonido. Tres clics derechos seguidos lo sacan a pasear en el momento, también con los paseos apagados, y la cuenta hasta el siguiente vuelve a empezar. Mientras camina no se le puede pulsar ni cambia de gato. Se apaga, en Configuración → Gatos → «El gato pasea por la barra»; debajo, en «Minutos entre paseos», se elige el mínimo y el máximo, y cada espera es un tiempo al azar entre los dos.
 
 ### Elegir y vetar gatos
 

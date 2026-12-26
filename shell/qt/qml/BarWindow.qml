@@ -426,6 +426,7 @@ Window {
         walk: win.live.cat ? win.live.cat.walk || 0 : 0
         pose: () => win.live.cat.walk_pose || 0
         minutes: catSlot.catEnabled ? win.live.cat.walk_minutes || 0 : 0
+        minutesMax: catSlot.catEnabled ? win.live.cat.walk_minutes_max || 0 : 0
         free: win.visible && win.onDuty && !catSlot.ringOn && catSlot.clicks === 0
         spots: ({
             home: left.x + left.width + 8,

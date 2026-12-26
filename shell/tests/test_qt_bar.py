@@ -31,7 +31,7 @@ def bar(monkeypatch):
                network_service=Mock(snapshot=NetworkSnapshot.empty()),
                bluetooth_service=Mock(snapshot=BluetoothSnapshot.empty()),
                stats_controller=Mock(last=SystemStats()),
-               keyboard_cat=Mock(tecleando=False,gato=cargar_gato(cat_dir("morado")),cuadro=cat_dir("morado")/"idle/1.svg",viaje=0,pose=0,girado=False,minutos_paseo=0),
+               keyboard_cat=Mock(tecleando=False,gato=cargar_gato(cat_dir("morado")),cuadro=cat_dir("morado")/"idle/1.svg",viaje=0,pose=0,girado=False,minutos_paseo=None),
                tray_service=Mock(snapshots=()),
                notification_service=Mock(unread_count=0,paused=False),
                settings_manager=Mock(),
@@ -300,7 +300,7 @@ def _cat_bar(bar, width, scales=None):
     engine.load(QUrl.fromLocalFile(str(root/"BarWindow.qml")))
     api=engine.singletonInstance("Jugoo.Center","CenterApi")
     window=engine.rootObjects()[0]
-    bar.shell.keyboard_cat.minutos_paseo=5
+    bar.shell.keyboard_cat.minutos_paseo=(5,5)
     state=bar.snapshot()|{"widget_scales":scales or {}}
     api._handle_push(Message(op="bar.state",payload=state));window.setWidth(width);QTest.qWait(300)
     def cat(**changes):
@@ -378,6 +378,19 @@ def test_the_cat_walks_to_another_place_and_does_not_listen_on_the_way(bar):
     # Turned off, it goes back to its usual place.
     q.cat(walk_minutes=0);q.wait(1100)
     assert abs(middle().x()-home)<=1
+    q.close()
+
+
+def test_the_wait_between_walks_is_drawn_from_the_range(bar):
+    q=_cat_bar(bar,1920);wait=lambda: q.stroll.property("wait")/60000
+    assert wait()==5
+    q.cat(walk_minutes=3,walk_minutes_max=9);q.wait(30)
+    waits=[]
+    for _ in range(12):  # every walk draws the next wait
+        q.cat(walk=1);q.wait(5);waits.append(wait());q.cat(walk=0);q.wait(5)
+    assert all(3<=w<=9 for w in waits) and len(set(waits))>6
+    before=wait();q.cat(typing=True);q.wait(20)
+    assert wait()==before  # other news of the cat do not start it over
     q.close()
 
 

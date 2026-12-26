@@ -14,7 +14,10 @@ Item {
     // ms it stands still at each end, changing shape. Asked for when the walk
     // starts: a binding could still hold the value of the message before.
     property var pose: () => 0
-    property int minutes: 0     // between walks, 0 = never
+    // Between walks it waits a random time from `minutes` to `minutesMax`.
+    property int minutes: 0     // 0 = never
+    property int minutesMax: 0
+    property int wait: 60000    // ms, drawn again for every walk
     property bool free: true    // nothing against leaving now
     signal asked(int distance)
 
@@ -47,6 +50,10 @@ Item {
     }
     component Slide: NumberAnimation { duration: 500; easing.type: Easing.InOutCubic }
 
+    function rest() {
+        wait = Math.round((minutes + Math.random() * Math.max(0, minutesMax - minutes)) * 60000)
+        if (minutes > 0) every.restart()
+    }
     // By hand: at any moment, even with the walks turned off.
     function call() {
         if (walking || moving) return
@@ -79,11 +86,12 @@ Item {
     }
     // Walks turned off: back to its usual place.
     function stay() { if (minutes === 0 && !moving && !walking && place !== "home" && berth > 0) go("home", 500, 0) }
-    onMinutesChanged: { called = false; stay() }
+    onMinutesChanged: { called = false; rest(); stay() }
+    onMinutesMaxChanged: rest()
     onWalkChanged: {
         if (walk > 0) {
             again.stop()
-            if (minutes > 0) every.restart()    // the wait counts from here
+            rest()              // the wait counts from here
             if (target === "" || target === place) return   // the bar was restarted halfway
             go(target, walk - 60, pose())
         } else if (trip.running && progress < 0.95) {
@@ -104,6 +112,6 @@ Item {
     }
     // The blocks step aside as it arrives, not when it leaves.
     onProgressChanged: if (moving && progress > 0 && room !== target && (1 - progress) * travel.duration < 700) room = target
-    Timer { id: every; interval: Math.max(1, root.minutes) * 60000; repeat: true; running: root.minutes > 0; onTriggered: { root.called = false; root.ask() } }
+    Timer { id: every; interval: root.wait; repeat: true; running: root.minutes > 0; onTriggered: { root.rest(); root.called = false; root.ask() } }
     Timer { id: again; interval: 15000; onTriggered: if (root.minutes > 0) root.ask() }
 }

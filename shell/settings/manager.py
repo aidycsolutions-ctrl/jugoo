@@ -255,6 +255,7 @@ class SettingsManager:
         self._hooks["barra.keyboard_cat_enabled"] = self._apply_keyboard_cat
         self._hooks["barra.keyboard_cat_walk_enabled"] = self._apply_keyboard_cat
         self._hooks["barra.keyboard_cat_walk_minutes"] = self._apply_keyboard_cat
+        self._hooks["barra.keyboard_cat_walk_minutes_max"] = self._apply_keyboard_cat
         self._hooks["barra.keyboard_cat_style"] = self._apply_keyboard_cat
         self._hooks["barra.keyboard_cat_rotation"] = self._apply_keyboard_cat
         self._hooks["barra.keyboard_cat_rotation_minutes"] = self._apply_keyboard_cat

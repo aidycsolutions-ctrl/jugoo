@@ -349,11 +349,14 @@ def test_the_bar_decides_the_walks_while_they_are_on(control, monkeypatch):
     control = control.gato
     monkeypatch.setattr(config, "KEYBOARD_CAT_WALK_ENABLED", True)
     monkeypatch.setattr(config, "KEYBOARD_CAT_WALK_MINUTES", 7)
+    monkeypatch.setattr(config, "KEYBOARD_CAT_WALK_MINUTES_MAX", 12)
     control.activar(True)
-    assert control.minutos_paseo == 7 and not control._paseo_id
+    assert control.minutos_paseo == (7, 12) and not control._paseo_id
+    monkeypatch.setattr(config, "KEYBOARD_CAT_WALK_MINUTES_MAX", 3)  # saved before there was a maximum
+    assert control.minutos_paseo == (7, 7)
     monkeypatch.setattr(config, "KEYBOARD_CAT_WALK_ENABLED", False)
     control.activar(True)
-    assert control.minutos_paseo == 0 and control._paseo_id
+    assert control.minutos_paseo is None and control._paseo_id
 
 
 def test_thinks_until_every_reason_is_over(control):
