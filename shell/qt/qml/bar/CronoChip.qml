@@ -82,12 +82,12 @@ Item {
                     }
                 }
             }
-            Text {
+            CronoDigits {
+                id: timerDigits
                 objectName: "bar-crono-timer"
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.clock(root.timerSec)
+                text: root.clock(root.timerSec); moves: root.onScreen
                 color: root.timerSec <= 10 ? Theme.c("warning") : Theme.c("text")
-                font.pixelSize: 12; font.weight: Font.DemiBold; font.features: {"tnum": 1}
             }
         }
 
@@ -113,14 +113,16 @@ Item {
                     }
                 }
             }
-            Text {
+            CronoDigits {
+                id: watchDigits
                 objectName: "bar-crono-stopwatch"
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.clock(root.watchSec); color: Theme.c("text")
-                font.pixelSize: 12; font.weight: Font.DemiBold; font.features: {"tnum": 1}
+                text: root.clock(root.watchSec); moves: root.onScreen
             }
         }
     }
+    Connections { target: root.timer; function onTicked() { timerDigits.hit() } }
+    Connections { target: root.watch; function onTicked() { watchDigits.hit() } }
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     // The window opens under the chip, on the clock that is counting.
     function open() {
