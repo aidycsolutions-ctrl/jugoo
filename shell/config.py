@@ -25,7 +25,6 @@ CONTROL_CENTER_LEFT_WIDTH = 200
 CONTROL_CENTER_RIGHT_WIDTH = 220
 CONTROL_CENTER_CENTER_MIN_WIDTH = 440
 CONTROL_CENTER_CENTER_SETTINGS_WIDTH = 560
-CONTROL_CENTER_HEIGHT = 560
 CONTROL_CENTER_GAP = 0
 CONTROL_CENTER_CHROME = 24  # shell padding
 CONTROL_CENTER_WIDTH = (
@@ -64,7 +63,6 @@ BAR_RETRACT_ENABLED = False
 BAR_HIDDEN_WORKSPACES = ("gaming",)
 BAR_RETRACT_POLL_MS = 32
 BAR_RETRACT_GAP_PX = 4
-BAR_RETRACT_ANIM_TICK_MS = 16
 
 # Optional shell chrome (safe to disable; core bar still works).
 SHELL_ANIMATIONS_ENABLED = True
@@ -73,6 +71,13 @@ DISINTEGRATE_CLOSE_ENABLED = True
 KEYBOARD_CAT_ENABLED = True
 # The cat sways while music plays (reuses the visualizer levels; no extra capture).
 KEYBOARD_CAT_DANCE_ENABLED = True
+# It walks to another spot of the bar after a random wait between these minutes.
+KEYBOARD_CAT_WALK_ENABLED = True
+KEYBOARD_CAT_WALK_MINUTES = 5
+KEYBOARD_CAT_WALK_MINUTES_MAX = 10
+# A timer or stopwatch that goes on in the bar keeps its click every second.
+# AidyCOS: silent there; it is only heard with its window open.
+CRONO_BAR_CLICKS = False
 # Important notifications at 20 % and 10 % (never on machines without a battery).
 BATTERY_ALERTS_ENABLED = True
 # Game features as a whole: gaming workspace (Hyprland), Steam panel, weekly
@@ -101,16 +106,7 @@ VOLUME_BAR_ICON_SIZE = 16
 VOLUME_BAR_SCROLL_STEP = 0.05
 
 # GTK 3 exposes these through widget APIs rather than its CSS property set.
-WORKSPACE_BUTTON_SPACING = 4
-APPLICATION_ICON_SPACING = 6
 APPLICATION_ICON_SIZE = 18
-FOCUSED_APPLICATION_ICON_SIZE = 21
-WORKSPACE_MINI_CAVA_BARS = 7
-WORKSPACE_MINI_CAVA_FPS = 18
-ACTIVE_WINDOW_ICON_SIZE = 24
-ACTIVE_WINDOW_CONTENT_SPACING = 8
-# How long the cava volume % stays “punched” after a change (gamefeel).
-ACTIVE_WINDOW_VOLUME_FLASH_MS = 900
 # Stable pixel width for the active-window block (title length must not affect bar layout).
 ACTIVE_WINDOW_WIDTH = 220
 WORKSPACE_VISIBLE_ICON_LIMIT = 4
@@ -132,7 +128,6 @@ KEYBOARD_CAT_ROTATION_PRESSES = 500
 
 # Tasks module.
 TASKS_PATH = "tasks.json"
-TASKS_ICON_SIZE = 16
 TASKS_POPUP_OFFSET = 8
 TASKS_POPUP_WIDTH = 380
 TASKS_POPUP_MAX_HEIGHT = 520
@@ -183,7 +178,6 @@ TASK_WATCHER_STALE_AFTER_INTERVALS = 3
 SYSTEM_STATS_UPDATE_INTERVAL = 1
 # How the bar shows stats: detailed (CPU/RAM/fan) | icon (fan only, data on hover) | hidden.
 STATS_DISPLAY_MODE = "detailed"
-STATS_SECTION_SPACING = 12
 STATS_CPU_BAR_WIDTH = 52
 STATS_CPU_BAR_TEMP_MIN_C = 30.0
 STATS_CPU_BAR_TEMP_MAX_C = 95.0
@@ -193,17 +187,13 @@ STATS_CPU_WARM_C = 85
 STATS_GPU_COLD_C = 49
 STATS_GPU_NORMAL_C = 72
 STATS_GPU_FAN_START_C = 50
-STATS_GPU_FAN_ICON_SIZE = 20
 
 # System tray module.
 TRAY_ICON_SIZE = 16
 TRAY_ICON_PADDING = 4
-TRAY_SLOT_SIZE = TRAY_ICON_SIZE + (TRAY_ICON_PADDING * 2)
-TRAY_ITEM_SPACING = 4
 TRAY_STACKED = False
 
 # Network module (NetworkManager-backed service).
-NETWORK_ICON_SIZE = 16
 NETWORK_REFRESH_DEBOUNCE_MS = 200
 NETWORK_FALLBACK_POLL_SEC = 30
 NETWORK_CONNECTIVITY_FOLLOWUP_DELAYS_MS = (200, 800, 2000, 5000)
@@ -228,7 +218,6 @@ CONTROL_CENTER_POPUP_WIDTH = 400
 CONTROL_CENTER_POPUP_MAX_HEIGHT = 560
 
 # Power menu module.
-POWER_ICON_SIZE = 16
 POWER_MENU_OFFSET = 6
 
 # Notifications D-Bus server (org.freedesktop.Notifications).
@@ -237,10 +226,6 @@ NOTIFICATIONS_DEV_BUS_NAME = "org.freedesktop.Notifications.ShellDev"
 NOTIFICATIONS_OBJECT_PATH = "/org/freedesktop/Notifications"
 NOTIFICATIONS_INTERFACE = "org.freedesktop.Notifications"
 NOTIFICATIONS_PRODUCTION_RETRY_SEC = 5
-
-# Bar button.
-NOTIFICATION_ICON_SIZE = 16
-NOTIFICATIONS_BELL_ANIMATION_MS = 650
 
 # History persistence.
 NOTIFICATIONS_HISTORY_PATH = "notifications.json"
@@ -251,7 +236,6 @@ NOTIFICATIONS_PAUSED_DEFAULT = False
 NOTIFICATION_POPUP_OFFSET = 10
 NOTIFICATION_POPUP_WIDTH = 360
 NOTIFICATION_POPUP_MAX_HEIGHT = 540
-NOTIFICATION_POPUP_ICON_SIZE = 20
 NOTIFICATION_POPUP_ROW_BODY_LINES = 4
 NOTIFICATION_POPUP_LIST_SPACING = 6
 # Chrome maps first. Each block then slides in on its own; the next one waits
@@ -384,7 +368,6 @@ DESKTOP_ICON_DRAG_THRESHOLD_PX = 6
 
 # Application launcher overlay (Super+Space).
 LAUNCHER_WIDTH = 440
-LAUNCHER_MAX_HEIGHT = 520
 LAUNCHER_ROW_ICON_SIZE = 28
 LAUNCHER_LIST_SPACING = 2
 

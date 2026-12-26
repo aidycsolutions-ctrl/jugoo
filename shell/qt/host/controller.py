@@ -512,6 +512,10 @@ class QtCenterHost:
                 return {"ok": False, "error": "Clima no disponible"}
             return self.weather.handle(payload)
 
+        if op == "crono.watch":
+            if self.crono is not None:
+                self.crono.watching = payload["on"]
+            return {"ok": True}
         if op == "crono.finished":
             return self.crono.handle(payload) if self.crono is not None else {"ok": False}
 

@@ -53,12 +53,12 @@ def test_aidycos_sound_is_only_the_login_default(monkeypatch, tmp_path):
 
 
 def test_notification_widget_follows_the_setting(monkeypatch, tmp_path):
-    from shell.widgets.barra.notifications import NotificationsWidget
+    from shell.controllers.notifications import NotificationsController
 
     chosen = tmp_path / "ding.ogg"
     chosen.write_bytes(b"x")
     monkeypatch.setattr(config, "NOTIFICATIONS_SOUND_CUSTOM_PATH", str(chosen))
-    assert NotificationsWidget._sound_path.fget(SimpleNamespace()) == chosen
+    assert NotificationsController._sound_path.fget(SimpleNamespace()) == chosen
 
 
 def test_long_files_are_cut_instead_of_restarted(monkeypatch, tmp_path):

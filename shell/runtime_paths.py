@@ -55,6 +55,11 @@ def power_profile_path() -> Path:
     return xdg_data_dir() / "perfil-energia.json"
 
 
+def cursor_backup_path() -> Path:
+    """GTK cursor theme from before a Jugoo cursor was chosen, to give it back."""
+    return xdg_data_dir() / "cursor-anterior.json"
+
+
 def tasks_path() -> Path:
     return xdg_data_dir() / TASKS_PATH
 
@@ -62,6 +67,11 @@ def tasks_path() -> Path:
 def briefing_path() -> Path:
     """Last startup briefing message (single entry, next to tasks.json)."""
     return xdg_data_dir() / "briefing.json"
+
+
+def alarms_path() -> Path:
+    """Alarms of the timer window."""
+    return xdg_data_dir() / "alarmas.json"
 
 
 def ai_chat_path() -> Path:

@@ -1,6 +1,7 @@
 """Bar cutover: service snapshots, routing, virtual anchors and actual QML input."""
 import json
 import os
+from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
@@ -14,6 +15,7 @@ from shell.qt.bridge.protocol import BridgeError, Message, encode_message
 from shell.qt.host.bar import QtBarHost
 from shell.servicios.teclado.gatos import cargar_gato,cat_dir
 from shell.servicios.sistema.system import SystemStats
+from shell.window_identity import BarAnchor
 
 
 @pytest.fixture
@@ -24,27 +26,23 @@ def bar(monkeypatch):
     # The bar whole from the first frame; its entrance is in test_entrada_barra.py.
     monkeypatch.setattr("shell.config.SHELL_ANIMATIONS_ENABLED", False)
     active = ActiveWindow("0x1", "terminal", "Terminal", "Prueba", "utilities-terminal")
-    shell = NS(event_bus=EventBus(), active_window_widget=Mock(_active_window=active),
+    shell = NS(event_bus=EventBus(), bar_anchors=defaultdict(BarAnchor),
                media_service=Mock(display_mode="window", snapshot=MediaSnapshot.empty(), transport_busy=False),
                hyprland=Mock(monitor_has_fullscreen=Mock(return_value=False), snapshot=HyprlandSnapshot((Workspace(1,"1",True,(),(),None), Workspace(-3,"special:scratch",False,(),(),None)),active)),
                audio_service=Mock(snapshot=AudioSnapshot(())),audio_visualizer=Mock(),
                network_service=Mock(snapshot=NetworkSnapshot.empty()),
                bluetooth_service=Mock(snapshot=BluetoothSnapshot.empty()),
                battery_service=Mock(snapshot=BatterySnapshot.unavailable()),
-               stats_widget=Mock(_last_stats=SystemStats()),
-               keyboard_cat=Mock(tecleando=False,gato=cargar_gato(cat_dir("morado")),cuadro=cat_dir("morado")/"idle/1.svg"),
+               stats_controller=Mock(last=SystemStats()),
+               keyboard_cat=Mock(tecleando=False,gato=cargar_gato(cat_dir("morado")),cuadro=cat_dir("morado")/"idle/1.svg",viaje=0,pose=0,girado=False,minutos_paseo=None),
                tray_service=Mock(snapshots=()),
                notification_service=Mock(unread_count=0,paused=False),
-               notifications_widget=Mock(),settings_manager=Mock(),
+               settings_manager=Mock(),
                tasks_service=Mock(snapshot=NS(pending_today_count=2)),
-               tasks_widget=Mock(watcher_status="active"),
-               clock_widget=Mock(), power_widget=Mock(), pinned_apps_widget=Mock(), settings_widget=Mock(),
-               ethernet_widget=Mock(),bluetooth_widget=Mock(),workspace_widget=Mock(),tray_widget=Mock(),
-               hide=Mock(),show_all=Mock(),color_service=Mock(),
+               tasks_controller=Mock(watcher_status="active"),
+               calendar_controller=Mock(), pinned_apps_controller=Mock(), media_controller=Mock(),
+               control_center_controller=Mock(), toggle_workspace_panel=Mock(), color_service=Mock(),
                toggle_settings=Mock(),toggle_radial_launcher_from_bar=Mock(),toggle_session=Mock(),toggle_control_center=Mock(),toggle_notifications=Mock())
-    shell.notifications_widget._icon.get_icon_name.return_value=("audio-volume-high-symbolic", 1)
-    shell.stats_widget._gpu_tooltip.return_value="GPU"
-    shell.stats_widget._temperature_bar_width.return_value=0
     shell.settings_manager.get.return_value=""
     center=NS(_theme_payload=lambda: {},_server=Mock(client_count=1),_dispatch_main=lambda f:f(),start_if_needed=Mock())
     instance=QtBarHost(shell,center)
@@ -83,13 +81,13 @@ def test_invisible_changes_send_nothing_and_stats_travel_alone(bar,monkeypatch):
     monkeypatch.setattr(QtBarHost,"_battery_payload",staticmethod(lambda: dict(battery)))
     # A clock without minutes, so that the test cannot straddle one.
     monkeypatch.setattr("shell.qt.host.bar.config.CLOCK_TIME_FORMAT","hora")
-    widget=bar.shell.stats_widget
-    widget._last_stats=_stats(cpu=10.1);bar.publish()
+    stats=bar.shell.stats_controller
+    stats.last=_stats(cpu=10.1);bar.publish()
     assert [op for op,_ in _sent(bar)]==["bar.state"]
-    widget._last_stats=_stats(cpu=10.4,temperature=48.2,available=6*1024**3-1024);battery["tooltip"]="2 h 9 min"
+    stats.last=_stats(cpu=10.4,temperature=48.2,available=6*1024**3-1024);battery["tooltip"]="2 h 9 min"
     bar.publish()
     assert _sent(bar)==[]
-    widget._last_stats=_stats(cpu=10.5)
+    stats.last=_stats(cpu=10.5)
     bar.publish()
     (op,payload),=_sent(bar)
     assert op=="bar.live" and list(payload)==["stats"] and payload["stats"]["cpu"]==11
@@ -127,44 +125,54 @@ def test_key_press_moves_the_cat_without_a_snapshot(bar):
     assert not [p for _op,p in _sent(bar) if "cat" in p and _op=="bar.live"]
 
 
-def test_native_geometry_hides_fallback_and_drives_legacy_popup_anchors(bar):
-    widget=bar.shell.power_widget._button
+def test_native_geometry_drives_the_popup_anchors(bar):
+    anchor=bar.shell.bar_anchors["power"]
     payload=dict(kind="layout", monitor="DP-1",geometry=[-1920,0,1920,55],anchors={"power":[-40,8,30,40]})
     bar.handle(payload)
     from shell.window_identity import anchor_button_geometry, shell_window_bottom
-    geometry=anchor_button_geometry(widget)
+    geometry=anchor_button_geometry(anchor)
     assert (geometry.left,geometry.bottom)==(-40,48)
-    assert shell_window_bottom(widget)==48
+    assert shell_window_bottom(anchor)==48
     assert bar.ready
-    bar.shell.hide.assert_called_once()
     bar.shell.color_service.set_bar_inset.assert_called_once_with(55)
     bar.center._server.client_count=0
     bar.publish=Mock()
     bar.tick()
-    bar.shell.show_all.assert_called_once()
-    assert widget._jugoo_qt_geometry is None
+    assert anchor_button_geometry(anchor) is None and shell_window_bottom(anchor) is None
     assert not bar.ready
 
 
-def test_clicks_reuse_radial_manager_and_power_confirmation_presenters(bar):
-    for target,button in [("radial",1),("radial",3),("power",1),("power",3),("settings",1),("clock",1),("tasks",1)]:
+def test_each_block_and_button_opens_its_own_thing(bar):
+    for target,button in [("radial",1),("radial",3),("power",1),("power",3),("settings",1),("clock",1),("tasks",1),
+                          ("memory",1),("memory",3),("sound",1),("network",1),("network",3),("bluetooth",1),
+                          ("bluetooth",3),("media",1),("media",3),("workspace:1",3),("workspace:99",3)]:
         bar.handle(dict(kind="click",target=target,button=button))
     bar.shell.toggle_radial_launcher_from_bar.assert_called_once()
-    bar.shell.pinned_apps_widget._show_pinned_manager.assert_called_once()
+    bar.shell.pinned_apps_controller.toggle_popup.assert_called_once()
     bar.shell.toggle_session.assert_called_once()
     bar.shell.toggle_control_center.assert_called_once()
     bar.shell.toggle_settings.assert_called_once()
-    bar.shell.clock_widget._toggle_calendar.assert_called_once()
-    bar.shell.tasks_widget._on_button_clicked.assert_called_once()
+    bar.shell.calendar_controller.toggle_popup.assert_called_once()
+    bar.shell.stats_controller.toggle_popup.assert_called_once()
+    bar.shell.toggle_notifications.assert_called_once()
+    panels=bar.shell.control_center_controller
+    panels.toggle_tasks_panel.assert_called_once()
+    panels.toggle_network_panel.assert_called_once()
+    panels.toggle_bluetooth_panel.assert_called_once()
+    bar.shell.network_service.toggle_ethernet.assert_called_once()
+    bar.shell.bluetooth_service.toggle_powered.assert_called_once()
+    assert [c.args for c in bar.shell.media_controller.open_popup_for_mode.call_args_list]==[("window",),("player",)]
+    bar.shell.toggle_workspace_panel.assert_called_once_with(1)
 
 
-def test_workspace_hover_and_validated_reordering(bar):
+def test_workspace_click_and_validated_reordering(bar):
     events=[]
     bar.bus.subscribe("workspace_reorder_requested",events.append)
-    bar.handle(dict(kind="enter",target="workspace:1",rect=[10,0,40,40]))
-    bar.handle(dict(kind="leave",target="workspace:1",rect=[10,0,40,40]))
-    bar.shell.workspace_widget._on_workspace_entered.assert_called_once()
-    bar.shell.workspace_widget._on_workspace_left.assert_called_once()
+    asked=[]
+    bar.bus.subscribe("workspace_requested",asked.append)
+    bar.handle(dict(kind="click",target="workspace:-3",button=1))
+    bar.handle(dict(kind="click",target="workspace:99",button=1))
+    assert asked==[-3]
     bar.handle(dict(kind="reorder",source=1,destination=-3))
     assert events==[]
     ws=Workspace(2,"2",False,(),(),None)
@@ -199,6 +207,22 @@ def test_tray_tree_keeps_checks_submenus_and_blocks_stale_actions(bar):
     bar.menu.client=client
     assert not bar.menu.event(dict(kind="menu_activate",generation=-1,id=3))["ok"]
     assert bar.menu.client is client
+
+
+def test_tray_menu_clients_follow_the_icons(bar,monkeypatch):
+    from shell.qt.host import tray_menu
+    new=Mock(side_effect=lambda *key: NS(key=key,get_root=lambda: None))
+    monkeypatch.setattr(tray_menu.Dbusmenu.Client,"new",new)
+    item=lambda address,path="/menu": NS(address=address,menu_bus=":1.9",menu_path=path,item_is_menu=False)
+    a,b,plain=item("a"),item("b"),item("c",path="")
+    bar.menu.sync((a,b,plain));bar.menu.sync((a,plain))
+    assert new.call_count==2 and set(bar.menu._clients)=={"a"}
+    bar.shell.tray_service.snapshots=(a,plain)
+    bar.handle(dict(kind="click",target="tray:a",button=3,rect=[5,0,20,30]))
+    assert bar.menu.client.key==(":1.9","/menu") and bar.menu.address=="a"
+    bar.handle(dict(kind="click",target="tray:c",button=3,rect=[30,0,20,30]))
+    assert bar.menu.client is None
+    bar.shell.tray_service.context_menu.assert_called_once_with("c",30,30)
 
 
 def test_qml_bar_loads_all_blocks_and_delivers_clicks_without_recreating_workspaces(bar):
@@ -260,6 +284,149 @@ def test_qml_bar_loads_all_blocks_and_delivers_clicks_without_recreating_workspa
     window.hide();engine.rootObjects()[1].hide();engine.deleteLater();app.processEvents()
 
 
+def _cat_bar(bar, width, scales=None):
+    """The real bar with the cat allowed to walk; returns what the test needs."""
+    from PyQt6.QtCore import QObject,QPoint,QUrl
+    from PyQt6.QtQml import QQmlApplicationEngine,qmlRegisterSingletonInstance
+    from PyQt6.QtTest import QTest
+    from shell.qt.runtime.api import CenterApi
+    from shell.qt.runtime.layer_shell import configure_layer_shell
+    from shell.qt.runtime.icons_provider import ThemeIconProvider,configure_icon_theme
+    from shell.tests.qt_support import gui_application
+    app=gui_application();api=CenterApi();api._connected=True;requests=[]
+    api._safe_request=lambda op,data:requests.append((op,data)) or {}
+    qmlRegisterSingletonInstance("Jugoo.Center",1,0,"CenterApi",api)
+    engine=QQmlApplicationEngine();assert configure_layer_shell(engine)
+    root=Path(__file__).parents[1]/"qt/qml"
+    engine.addImportPath(str(root));configure_icon_theme();engine.addImageProvider("themeIcon",ThemeIconProvider())
+    warnings=[];engine.warnings.connect(lambda rows:warnings.extend(row.toString() for row in rows))
+    engine.load(QUrl.fromLocalFile(str(root/"BarWindow.qml")))
+    api=engine.singletonInstance("Jugoo.Center","CenterApi")
+    window=engine.rootObjects()[0]
+    bar.shell.keyboard_cat.minutos_paseo=(5,5)
+    state=bar.snapshot()|{"widget_scales":scales or {}}
+    api._handle_push(Message(op="bar.state",payload=state));window.setWidth(width);QTest.qWait(300)
+    def cat(**changes):
+        state["cat"]=state["cat"]|changes
+        api._handle_push(Message(op="bar.live",payload={"cat":state["cat"]}))
+    def close():
+        assert not [w for w in warnings if "not a wayland window" not in w],warnings
+        window.hide();engine.deleteLater();app.processEvents()
+    return NS(window=window,stroll=window.findChild(QObject,"bar-cat-stroll"),cat=cat,requests=requests,close=close,wait=QTest.qWait,
+              find=lambda name:window.findChild(QObject,name),QTest=QTest,QPoint=QPoint)
+
+
+@pytest.mark.parametrize("width,scales",[(1920,{}),(1366,{"cat":1.3}),(1100,{})])
+def test_the_cat_fits_in_its_four_places_without_touching_the_blocks(bar,width,scales):
+    from PyQt6.QtCore import QPointF
+    many=tuple(Workspace(n,str(n),n==1,(),(),None) for n in range(1,6))
+    bar.shell.hyprland.snapshot=HyprlandSnapshot(many,bar.shell.hyprland.snapshot.active_window)
+    q=_cat_bar(bar,width,scales)
+    slot=q.find("bar-cat-slot");strip={}
+    def span(item):
+        a=item.mapToScene(QPointF(0,0)).x();return a,item.mapToScene(QPointF(item.property("width"),0)).x()
+    def anchors():
+        q.wait(60)
+        rects=[p for op,p in q.requests if op=="bar.event" and p["kind"]=="layout"][-1]["anchors"]
+        return {k:(r[0]-q.window.x(),r[0]-q.window.x()+r[2]) for k,r in rects.items()}
+    for place in ("home","before","after","status"):
+        q.stroll.setProperty("room",place);q.stroll.setProperty("place",place)
+        blocks=anchors();left,right=span(slot);strip[place]=blocks["workspace:1"]
+        assert right-left>50 and left>=blocks["radial"][1]-1
+        for key,(a,b) in blocks.items():
+            assert right<=a+1 or left>=b-1,(place,key,(left,right),(a,b))
+        first,last=blocks["workspace:1"][0],blocks["workspace:5"][1]
+        assert {"home":right<=first,"before":0<=first-right<=16,"after":0<=left-last<=16,"status":0<=blocks["sound"][0]-right<=16}[place]
+    if width==1920:  # room to spare: the workspaces stay where they were
+        assert len({round(x[0]) for x in strip.values()})==1
+    q.close()
+
+
+def test_the_cat_walks_to_another_place_and_does_not_listen_on_the_way(bar):
+    from PyQt6.QtCore import QObject,QPointF
+    q=_cat_bar(bar,1920)
+    slot,picture=q.find("bar-cat-slot"),q.find("keyboard-cat-picture")
+    middle=lambda: slot.mapToScene(QPointF(slot.property("width")/2,slot.property("height")/2)).toPoint()
+    click=lambda: q.QTest.mouseClick(q.window,__import__("PyQt6.QtCore",fromlist=["Qt"]).Qt.MouseButton.LeftButton,pos=middle())
+    of=lambda kind,target: [p for op,p in q.requests if op=="bar.event" and p["kind"]==kind and p.get("target")==target]
+    home=middle().x()
+    from PyQt6.QtCore import QMetaObject
+    ask=lambda: QMetaObject.invokeMethod(q.stroll,"ask")
+    ask();q.wait(50)
+    assert len(of("walk","cat"))==1 and middle().x()==home  # it waits for the host
+    q.stroll.setProperty("target","status");q.cat(walk=1000);q.wait(300)
+    assert home+20<middle().x() and not picture.property("mirror")
+    click();ask()
+    assert not of("click","cat_pet") and len(of("walk","cat"))==1
+    q.wait(800);q.cat(walk=0);q.wait(550)
+    assert q.stroll.property("place")=="status" and not q.stroll.property("moving")
+    far=middle().x();assert far>home+500
+    click();assert len(of("click","cat_pet"))==1
+    q.wait(520)
+    # Back, looking to the left, and cut short: it stays at the nearest place.
+    q.stroll.setProperty("target","home");q.cat(walk=2000);q.wait(200)
+    assert middle().x()<far and not picture.property("mirror")
+    q.cat(walk_turned=True);q.wait(30);assert picture.property("mirror")
+    q.cat(walk=0,walk_turned=False);q.wait(1000)
+    assert q.stroll.property("place")=="status" and not picture.property("mirror")
+    # It stands still while it changes shape, at both ends, with its place still open.
+    q.wait(520);far=middle().x()
+    q.stroll.setProperty("target","after");q.cat(walk=1500,walk_pose=400);q.wait(250)
+    assert middle().x()==far and q.stroll.property("room")=="status"
+    q.wait(350);assert middle().x()<far
+    q.wait(520);there=q.stroll.property("x");q.wait(200)
+    assert q.stroll.property("moving") and abs(q.stroll.property("x")-there)<=1
+    q.wait(300);q.cat(walk=0,walk_pose=0);q.wait(550)
+    assert q.stroll.property("place")=="after"
+    # Turned off, it goes back to its usual place.
+    q.cat(walk_minutes=0);q.wait(1100)
+    assert abs(middle().x()-home)<=1
+    q.close()
+
+
+def test_the_wait_between_walks_is_drawn_from_the_range(bar):
+    q=_cat_bar(bar,1920);wait=lambda: q.stroll.property("wait")/60000
+    assert wait()==5
+    q.cat(walk_minutes=3,walk_minutes_max=9);q.wait(30)
+    waits=[]
+    for _ in range(12):  # every walk draws the next wait
+        q.cat(walk=1);q.wait(5);waits.append(wait());q.cat(walk=0);q.wait(5)
+    assert all(3<=w<=9 for w in waits) and len(set(waits))>6
+    before=wait();q.cat(typing=True);q.wait(20)
+    assert wait()==before  # other news of the cat do not start it over
+    q.close()
+
+
+def test_three_right_clicks_take_the_cat_for_a_walk(bar):
+    from PyQt6.QtCore import QPointF,Qt
+    q=_cat_bar(bar,1920);slot=q.find("bar-cat-slot")
+    middle=lambda: slot.mapToScene(QPointF(slot.property("width")/2,slot.property("height")/2)).toPoint()
+    def right(times):
+        for _ in range(times): q.QTest.mouseClick(q.window,Qt.MouseButton.RightButton,pos=middle())
+    sent=lambda kind: [p for op,p in q.requests if op=="bar.event" and p["kind"]==kind]
+    right(2);q.wait(560);right(1);q.wait(30)
+    assert not sent("walk")
+    q.wait(520);right(3);q.wait(30)
+    assert len(sent("walk"))==1 and not sent("click")  # neither a pet nor the update
+    q.stroll.setProperty("target","before");q.cat(walk=400);q.wait(100);right(3)
+    assert len(sent("walk"))==1  # already on its way
+    q.wait(400);q.cat(walk=0);q.wait(100)
+    # With the walks turned off it still goes, and stays where it went.
+    q.cat(walk_minutes=0);q.wait(1100);assert q.stroll.property("place")=="home"
+    right(3);q.wait(30);assert len(sent("walk"))==2
+    q.stroll.setProperty("target","after");q.cat(walk=400);q.wait(500);q.cat(walk=0);q.wait(700)
+    assert q.stroll.property("place")=="after" and not q.stroll.property("moving")
+    q.close()
+
+
+def test_walk_requests_are_checked_and_reach_the_cat(bar):
+    encode_message(Message(op="bar.event",payload=dict(kind="walk",distance=300)))
+    for bad in (0,-3,1.5,"9",None):
+        with pytest.raises(BridgeError): encode_message(Message(op="bar.event",payload=dict(kind="walk",distance=bad)))
+    bar.handle(dict(kind="walk",distance=300))
+    bar.shell.keyboard_cat.pasear.assert_called_once_with(300)
+
+
 def test_retract_uses_stable_monitor_origin_while_a_layout_ack_is_in_flight(bar):
     from shell.controllers.bar_retract import BarRetractController
     bar.ready=True
@@ -304,11 +471,11 @@ def test_tray_lazy_submenu_is_not_mistaken_for_an_action(bar):
 
 def test_session_action_has_a_public_power_presenter_entrypoint():
     from shell.app import ShellApplication
-    from shell.widgets.barra.power import PowerWidget
+    from shell.controllers.control_center import ControlCenterController
     # This failed in the live cutover: the Gio action referenced a missing API.
-    presenter=Mock(spec=PowerWidget)
-    ShellApplication.toggle_session(NS(power_widget=presenter))
-    presenter.toggle_menu.assert_called_once()
+    controller=Mock(spec=ControlCenterController)
+    ShellApplication.toggle_session(NS(control_center_controller=controller))
+    controller.toggle_power_panel.assert_called_once()
 
 
 def test_network_icon_shows_wifi_on_a_machine_without_ethernet(bar):

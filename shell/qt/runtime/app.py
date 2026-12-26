@@ -52,8 +52,17 @@ def run_qt_center(argv: list[str] | None = None) -> int:
     # properties alone often resolve to null inside those compilation units.
     qmlRegisterSingletonInstance("Jugoo.Center", 1, 0, "CenterApi", api)
     from .crono import CronoApi
-    crono = CronoApi(on_finished=lambda seconds: api._safe_request("crono.finished", {"seconds": seconds}))
+    crono = CronoApi(on_finished=lambda seconds: api._safe_request("crono.finished", {"seconds": seconds}),
+                     on_alarm=lambda text: api._safe_request("crono.finished", {"alarm": text}))
     qmlRegisterSingletonInstance("Jugoo.Center", 1, 0, "CronoApi", crono)
+    api.set_crono(crono)
+    from .espacios import Espacios
+    espacios = Espacios()
+    espacios.changed.connect(api.spaceChanged)
+    api.spacesReady.connect(espacios.drawn)
+    api.spaceDark.connect(espacios.change_now)
+    espacios.capsules.connect(api.capsulesMoved)
+    api.capsuleOpened.connect(espacios.show_window)
     engine = QQmlApplicationEngine()
     from .layer_shell import compat_qml_root, configure_layer_shell
     radial_available = configure_layer_shell(engine)
@@ -117,12 +126,14 @@ def run_qt_center(argv: list[str] | None = None) -> int:
         engine.load(QUrl.fromLocalFile(str(qml_root / "RadialLauncherWindow.qml")))
         engine.load(QUrl.fromLocalFile(str(qml_root / "BarWindow.qml")))
         engine.load(QUrl.fromLocalFile(str(qml_root / "StageWindow.qml")))
+        engine.load(QUrl.fromLocalFile(str(qml_root / "SpaceWindow.qml")))
+        engine.load(QUrl.fromLocalFile(str(qml_root / "CapsuleWindow.qml")))
         engine.load(QUrl.fromLocalFile(str(qml_root / "TrayMenuWindow.qml")))
         engine.load(QUrl.fromLocalFile(str(qml_root / "AppDockWindow.qml")))
     else:
         print("jugoo: radial requires layer-shell-qt (QML module org.kde.layershell)", file=sys.stderr)
     roots = engine.rootObjects()
-    if len(roots) < (22 if radial_available else 17):
+    if len(roots) < (24 if radial_available else 17):
         print(
             "jugoo --qt-center: failed to load Main/Clipboard/Emoji/Notifications/Deck/Toast/Volume/Radial QML",
             file=sys.stderr,
@@ -164,6 +175,10 @@ def run_qt_center(argv: list[str] | None = None) -> int:
             obj.setTitle("Jugoo Qt Tray Menu")
         elif name == "jugoo-qt-stage":
             obj.setTitle("Jugoo Qt Stage")
+        elif name == "jugoo-qt-space":
+            obj.setTitle("Jugoo Qt Space")
+        elif name == "jugoo-qt-capsules":
+            obj.setTitle("Jugoo Qt Capsules")
         elif name == "jugoo-qt-bar":
             obj.setTitle("Jugoo Qt Bar")
         elif name == "jugoo-qt-radial":
@@ -188,6 +203,10 @@ def run_qt_center(argv: list[str] | None = None) -> int:
             obj.setObjectName("jugoo-qt-center")
             obj.setTitle(TITLE_QT_CENTER)
 
+    from .memoria import LiberadorDeVentanas
+    liberador = LiberadorDeVentanas([obj for obj in roots if isinstance(obj, QQuickWindow)], parent=app)  # noqa: F841
+    espacios.start()
+    app.aboutToQuit.connect(espacios.close)
     api.start()
     app.aboutToQuit.connect(api.shutdown)
     app.aboutToQuit.connect(crono.close)

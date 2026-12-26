@@ -11,22 +11,15 @@ import time
 
 import gi
 
-gi.require_version("Gtk", "3.0")
 gi.require_version("GLib", "2.0")
-gi.require_version("GtkLayerShell", "0.1")
 
-from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
+from gi.repository import GLib
 
 from .. import config as shell_config
-from ..ui.shell_motion import MotionHold
 from ..eventbus import EventBus
 from ..identity import WAYLAND_APP_ID
 from ..models import FloatingClient
-from ..servicios.escritorio.bar_retract import (
-    compute_bar_retract_px,
-    revealed_retract_px,
-    step_retract_px,
-)
+from ..servicios.escritorio.bar_retract import compute_bar_retract_px
 from ..servicios.escritorio.hyprland import (
     ACTIVE_WINDOW_CHANGED,
     FLOATING_LAYOUT_CHANGED,
@@ -53,22 +46,13 @@ class BarRetractController:
         self,
         event_bus: EventBus,
         hyprland: HyprlandService,
-        shell_window: Gtk.Window,
+        shell_window: object,
     ) -> None:
         self._event_bus = event_bus
         self._hyprland = hyprland
         self._shell = shell_window
-        self._current_retract = 0.0
-        self._target_retract = 0.0
+        self._retract = 0
         self._poll_source_id = 0
-        self._anim_source_id = 0
-        self._applied_retract_px = 0
-        self._auto_exclusive = True
-        self._held_open = False
-        self._reveal_strip = _TopRevealStrip(self._on_top_contact)
-        self._shell.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK)
-        self._shell.connect("enter-notify-event", self._on_top_contact)
-        self._motion = MotionHold()
         # Fullscreen or a bar-less workspace on the bar's monitor: hide the whole bar.
         self._fullscreen_hold = False
         # While the bar hides/returns because of fullscreen, keep its reserved
@@ -99,13 +83,9 @@ class BarRetractController:
         self._event_bus.unsubscribe(FULLSCREEN_CHANGED, self._on_layout_hint)
         self._event_bus.unsubscribe(MONITOR_CHANGED, self._on_layout_hint)
         self._stop_poll()
-        self._stop_anim()
-        self._reveal_strip.destroy()
-        self._current_retract = 0.0
-        self._target_retract = 0.0
         self._fullscreen_hold = False
         self._zone_locked = False
-        self._apply_retract(0)
+        self._set_target(0)
 
     def _on_layout_hint(self, _payload: object) -> None:
         # Delivered on the emitting thread; schedule the evaluation ahead of the
@@ -131,8 +111,9 @@ class BarRetractController:
             self._zone_locked = True
         clients = self._relevant_clients()
         self._sync_poll(clients)
-        self._set_target(self._desired_target(clients))
-        if self._zone_released() and not self._anim_source_id:
+        target = self._compute_target(clients)
+        self._set_target(target)
+        if self._zone_released():
             self._unlock_zone()
         return False
 
@@ -149,11 +130,11 @@ class BarRetractController:
         the bar (e.g. an exit animation); releasing the strip then would stretch
         the tiled layout under the bar and shrink it back in steps.
         """
-        return self._zone_locked and not self._fullscreen_hold and self._current_retract <= 0
+        return self._zone_locked and not self._fullscreen_hold and self._retract <= 0
 
     def _unlock_zone(self) -> None:
         self._zone_locked = False
-        self._apply_retract(int(round(self._current_retract)))
+        self._apply_retract()
 
     def _relevant_clients(self) -> tuple[FloatingClient, ...]:
         active_workspace = self._hyprland.active_workspace_id
@@ -192,17 +173,7 @@ class BarRetractController:
         if bar is not None and bar.ready and bar.geometry is not None:
             x, y, _width, _height = bar.monitor_geometry or bar.geometry
             return x, y, bar.geometry[2], bar.geometry[3]
-        window = self._shell.get_window()
-        display = self._shell.get_display()
-        if window is None or display is None:
-            return None
-        monitor = display.get_monitor_at_window(window)
-        if monitor is None:
-            return None
-        geo = monitor.get_geometry()
-        # Prefer the shell's allocated height (actual bar chrome), not monitor height.
-        bar_height = max(1, int(self._shell.get_allocated_height()))
-        return int(geo.x), int(geo.y), int(geo.width), bar_height
+        return None
 
     def _sync_poll(self, clients: tuple[FloatingClient, ...]) -> None:
         # Keep polling while any float exists on this workspace so live drag feels smooth.
@@ -227,141 +198,26 @@ class BarRetractController:
     def _poll_tick(self) -> bool:
         self._hyprland.poll_floating_layout()
         clients = self._relevant_clients()
-        if not clients and self._target_retract <= 0 and self._current_retract <= 0:
+        if not clients and self._retract <= 0:
             self._poll_source_id = 0
             return False
-        self._set_target(self._desired_target(clients))
+        self._set_target(self._compute_target(clients))
         return True
-
-    def _on_top_contact(self, *_args) -> bool:
-        """Pointer reached the screen edge or the bar: bring the bar back."""
-        self._held_open = True
-        self._reveal_strip.set_armed(False)
-        self._set_target(0)
-        return False
-
-    def _desired_target(self, clients: tuple[FloatingClient, ...]) -> int:
-        overlap = self._compute_target(clients)
-        if self._fullscreen_hold:
-            # Fullscreen hides the whole bar; touching the edge must not pull
-            # it back over the fullscreen window.
-            self._held_open = False
-            return overlap
-        if overlap <= 0:
-            self._held_open = False
-        return revealed_retract_px(overlap_px=overlap, held_open=self._held_open)
 
     def _set_target(self, target: int) -> None:
-        target = max(0, int(target))
-        if self._qt_bar() is not None:
-            # Hand the target to the Qt bar; it eases there by itself.
-            self._stop_anim()
-            self._target_retract = float(target)
-            self._current_retract = float(target)
-            self._apply_retract(target)
-            return
-        if target == int(round(self._target_retract)):
-            if abs(self._current_retract - target) < 0.5:
-                return
-        self._target_retract = float(target)
-        self._start_anim()
-
-    def _start_anim(self) -> None:
-        if self._anim_source_id:
-            return
-        self._anim_source_id = GLib.timeout_add(
-            shell_config.BAR_RETRACT_ANIM_TICK_MS,
-            self._anim_tick,
-        )
-        self._motion.hold()
-
-    def _stop_anim(self) -> None:
-        if self._anim_source_id:
-            GLib.source_remove(self._anim_source_id)
-            self._anim_source_id = 0
-        self._motion.release()
-
-    def _anim_tick(self) -> bool:
-        if self._zone_locked:
-            # Whole-bar slide for fullscreen: a softer glide (~250 ms).
-            nxt = step_retract_px(
-                current=self._current_retract,
-                target=self._target_retract,
-                rate=0.2,
-                min_step=1.0,
-            )
-        else:
-            nxt = step_retract_px(
-                current=self._current_retract,
-                target=self._target_retract,
-            )
-        self._current_retract = nxt
-        self._apply_retract(int(round(nxt)))
-        if abs(self._current_retract - self._target_retract) < 0.5:
-            self._current_retract = self._target_retract
-            self._apply_retract(int(round(self._target_retract)))
-            self._anim_source_id = 0
-            self._motion.release()
-            if self._zone_released():
-                self._unlock_zone()
-            return False
-        return True
+        # The Qt bar eases there by itself.
+        self._retract = max(0, int(target))
+        self._apply_retract()
 
     def _qt_bar(self):
         bar = getattr(self._shell, "qt_bar", None)
         return bar if bar is not None and bar.ready else None
 
-    def _apply_retract(self, retract_px: int) -> None:
+    def _apply_retract(self) -> None:
         bar = self._qt_bar()
         if bar is not None:
             bar.set_retract(
-                retract_px,
+                self._retract,
                 keep_zone=self._zone_locked,
                 slide_ms=_QT_FULLSCREEN_SLIDE_MS if self._zone_locked else _QT_FLOAT_SLIDE_MS,
             )
-            return
-        bar_height = max(1, int(self._shell.get_allocated_height()))
-        retract_px = max(0, min(retract_px, bar_height))
-        if retract_px == self._applied_retract_px and (
-            (retract_px == 0) == self._auto_exclusive
-        ):
-            return
-        self._applied_retract_px = retract_px
-        top_margin = int(shell_config.TOP_MARGIN) - retract_px
-        GtkLayerShell.set_margin(self._shell, GtkLayerShell.Edge.TOP, top_margin)
-        if retract_px <= 0 or self._zone_locked:
-            GtkLayerShell.auto_exclusive_zone_enable(self._shell)
-            self._auto_exclusive = True
-            self._reveal_strip.set_armed(False)
-            return
-        visible = max(0, bar_height - retract_px)
-        GtkLayerShell.set_exclusive_zone(self._shell, visible)
-        self._auto_exclusive = False
-        self._reveal_strip.set_armed(retract_px > 0 and not self._held_open)
-
-
-class _TopRevealStrip(Gtk.Window):
-    """Invisible strip on the screen edge that brings a hidden bar back."""
-
-    def __init__(self, on_contact) -> None:
-        super().__init__(type=Gtk.WindowType.TOPLEVEL)
-        self.set_decorated(False)
-        self.set_app_paintable(True)
-        self.set_accept_focus(False)
-        self.set_size_request(-1, 6)
-        GtkLayerShell.init_for_window(self)
-        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
-        GtkLayerShell.set_namespace(self, "jugoo-bar-reveal")
-        for edge in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
-            GtkLayerShell.set_anchor(self, edge, True)
-        GtkLayerShell.set_exclusive_zone(self, 0)
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
-        self.set_opacity(0.02)
-        self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK)
-        self.connect("enter-notify-event", on_contact)
-
-    def set_armed(self, armed: bool) -> None:
-        if armed and not self.get_visible():
-            self.show_all()
-        elif not armed and self.get_visible():
-            self.hide()

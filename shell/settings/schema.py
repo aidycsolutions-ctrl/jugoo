@@ -43,6 +43,7 @@ class CategoryId(str, Enum):
     BLOQUEO = "bloqueo"
     BARRA = "barra"
     GATOS = "gatos"
+    CURSORES = "cursores"
     PANELES = "paneles"
     NOTIFICACIONES = "notificaciones"
     MULTIMEDIA = "multimedia"
@@ -65,6 +66,7 @@ CATEGORY_META: dict[CategoryId, tuple[str, str]] = {
     ),
     CategoryId.BARRA: ("Barra", "Módulos, reloj, workspaces, apps ancladas y bandeja"),
     CategoryId.GATOS: ("Gatos", "El gato de la barra: cuál sale, cuándo cambia y a cuáles no quieres ver"),
+    CategoryId.CURSORES: ("Cursores", "El cursor del ratón y su tamaño"),
     CategoryId.PANELES: ("Paneles y portapapeles", "Buscador, emoji e historial del portapapeles"),
     CategoryId.NOTIFICACIONES: ("Notificaciones", "Bloqueos de apps, avisos emergentes, duración, agrupación e historial"),
     CategoryId.MULTIMEDIA: (
@@ -1042,6 +1044,50 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             section="Gato de la barra",
         ),
         SettingDef(
+            key="barra.keyboard_cat_walk_enabled",
+            category=CategoryId.GATOS,
+            label="El gato pasea por la barra",
+            description="Cada cierto tiempo camina a otro sitio: junto al lanzador, a un lado u otro de los espacios de trabajo o junto al sonido. Mientras camina no se le puede pulsar ni cambia de gato. Con tres clics derechos sale cuando quieras, aunque esto esté apagado.",
+            value_type="bool",
+            default=shell_config.KEYBOARD_CAT_WALK_ENABLED,
+            config_attr="KEYBOARD_CAT_WALK_ENABLED",
+            apply=APPLY_LIVE,
+            tier="A",
+            section="Gato de la barra",
+        ),
+        SettingDef(
+            key="barra.keyboard_cat_walk_minutes",
+            category=CategoryId.GATOS,
+            label="Minutos entre paseos",
+            description="Espera un tiempo al azar entre estos dos, distinto en cada paseo.",
+            value_type="int",
+            default=shell_config.KEYBOARD_CAT_WALK_MINUTES,
+            config_attr="KEYBOARD_CAT_WALK_MINUTES",
+            apply=APPLY_LIVE,
+            minimum=1,
+            maximum=240,
+            step=1,
+            tier="A",
+            section="Gato de la barra",
+            unit="min",
+        ),
+        SettingDef(  # edited in the card of the one above
+            key="barra.keyboard_cat_walk_minutes_max",
+            category=CategoryId.GATOS,
+            label="Máximo de minutos entre paseos",
+            description="Lo más que espera para salir a pasear.",
+            value_type="int",
+            default=shell_config.KEYBOARD_CAT_WALK_MINUTES_MAX,
+            config_attr="KEYBOARD_CAT_WALK_MINUTES_MAX",
+            apply=APPLY_LIVE,
+            minimum=1,
+            maximum=240,
+            step=1,
+            tier="A",
+            section="Gato de la barra",
+            unit="min",
+        ),
+        SettingDef(
             key="barra.keyboard_cat_style",
             category=CategoryId.GATOS,
             label="Aspecto del gato",
@@ -1102,6 +1148,35 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             step=10,
             tier="A",
             section="Qué gato sale",
+        ),
+        # —— Cursores ——
+        SettingDef(
+            key="cursores.tema",
+            category=CategoryId.CURSORES,
+            label="Aspecto del cursor",
+            description="Pulsa el cursor que quieras. «Hyprland» es el que tienes sin Jugoo. Algunas apps abiertas no lo cambian hasta que las vuelves a abrir.",
+            value_type="choice",
+            default="base",
+            apply=APPLY_LIVE,
+            choices=(),  # filled at runtime: Hyprland's and one per folder in assets/cursors
+            tier="A",
+            section="Cursor",
+        ),
+        SettingDef(
+            key="cursores.tamano",
+            category=CategoryId.CURSORES,
+            label="Tamaño",
+            description="24 es lo normal.",
+            value_type="int",
+            default=24,
+            apply=APPLY_LIVE,
+            minimum=16,
+            maximum=64,
+            step=4,
+            tier="A",
+            section="Cursor",
+            unit="px",
+            slider=True,
         ),
         # —— Paneles y portapapeles ——
         SettingDef(

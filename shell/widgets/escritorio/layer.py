@@ -19,7 +19,7 @@ from ...servicios.escritorio.desktop_icons.service import (
     DESKTOP_ICONS_CHANGED,
     DesktopIconsService,
 )
-from ...ui.disfraces.mask import apply_input_region, prepare_transparent_toplevel
+from .mask import apply_input_region, prepare_transparent_toplevel
 from ...window_identity import configure_toplevel
 from .icon_widget import DesktopIconWidget
 

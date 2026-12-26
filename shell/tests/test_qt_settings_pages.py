@@ -18,7 +18,7 @@ QML = Path(__file__).parents[1] / "qt/qml"
 # Edited inside the card of a sibling setting.
 COVERED = {"general.avatar_crop", "general.machine_image_crop", "pantalla.lock_wallpaper_path", "sddm.background_path",
            "barra.keyboard_cat_rotation", "barra.keyboard_cat_rotation_minutes", "barra.keyboard_cat_rotation_presses",
-           "barra.widget_scales_json"}
+           "barra.keyboard_cat_walk_minutes_max", "barra.widget_scales_json"}
 
 
 def _items(item):
@@ -182,6 +182,66 @@ Window { width: 640; height: 700; visible: true; color: "#14142a"
         shown = {i.objectName() for i in _items(window.contentItem()) if i.objectName().startswith("keyboard-cat-choice-")}
         assert shown == {"keyboard-cat-choice-" + cat["value"] for cat in left}
         assert not [w for w in warnings if "not a wayland window" not in w]
+    finally:
+        window.hide()
+        engine.deleteLater()
+        app.processEvents()
+
+
+def test_cat_walk_range_ends_push_each_other():
+    from PyQt6.QtCore import QMetaObject
+
+    app = gui_application()
+    registered = CenterApi()
+    qmlRegisterSingletonInstance("Jugoo.Center", 1, 0, "CenterApi", registered)
+    engine = QQmlApplicationEngine()
+    engine.addImportPath(str(QML))
+    engine.addImageProvider("themeIcon", ThemeIconProvider())
+    engine.loadData(b'''
+import QtQuick
+import "settings"
+Window { width: 640; height: 700; visible: true; color: "#14142a"
+    SettingsView { objectName: "view"; anchors.fill: parent }
+}''', QUrl.fromLocalFile(str(QML / "CatWalkProbe.qml")))
+    window = engine.rootObjects()[0]
+    api = engine.singletonInstance("Jugoo.Center", "CenterApi") or registered
+    api._connected = True
+    catalog = build_settings_catalog()
+    low, high = "barra.keyboard_cat_walk_minutes", "barra.keyboard_cat_walk_minutes_max"
+    payload = serialize_settings_catalog(catalog, {item.key: item.default for item in catalog} | {low: 30, high: 10})
+    sent = []
+
+    def publish():
+        api._settings_json = json.dumps(payload)
+        api.settingsJsonChanged.emit()
+
+    def request(_op, data):
+        sent.append((data["key"], data["value"]))
+        payload["values"][data["key"]] = data["value"]
+        publish()
+        return {}
+    api._safe_request = request
+    try:
+        publish()
+        window.findChild(QObject, "view").setProperty("categoryId", "gatos")
+        QTest.qWait(60)
+        spin = lambda name: next(i for i in _items(window.contentItem()) if i.objectName() == "cat-walk-" + name)
+
+        def change(name, value):
+            sent.clear()
+            spin(name).setProperty("value", value)
+            QMetaObject.invokeMethod(spin(name), "valueModified")
+            return spin("from").property("value"), spin("to").property("value")
+        # Saved before there was a maximum: the wait stays as it was.
+        assert (spin("from").property("value"), spin("to").property("value")) == (30, 30)
+        assert change("from", 4) == (4, 30) and sent == [(low, 4), (high, 30)]
+        assert change("to", 8) == (4, 8) and sent == [(high, 8)]
+        assert change("from", 12) == (12, 12) and sent == [(high, 12), (low, 12)]
+        assert change("to", 6) == (6, 6) and sent == [(low, 6), (high, 6)]
+        if os.environ.get("JUGOO_PAGES_SHOTS"):
+            change("to", 15)
+            QTest.qWait(60)
+            window.grabWindow().save(os.environ["JUGOO_PAGES_SHOTS"] + "/gatos-paseo.png")
     finally:
         window.hide()
         engine.deleteLater()

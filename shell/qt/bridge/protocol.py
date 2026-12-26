@@ -90,6 +90,8 @@ KNOWN_OPS = frozenset(
         "weather.changed",
         "crono.toggle",
         "crono.finished",
+        "crono.watch",
+        "crono.outside",
         "bar.state",
         "bar.live",
         "bar.snapshot",
@@ -300,7 +302,18 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
         if type(payload.get("session")) is not int or payload.get("kind") not in {"settings"}:
             raise BridgeError("invalid weather action")
         return
+    if op == "crono.watch":
+        if type(payload.get("on")) is not bool:
+            raise BridgeError("invalid crono watch")
+        return
     if op == "crono.finished":
+        if "alarm" in payload:
+            alarm = payload["alarm"]
+            if (not isinstance(alarm, str) or len(alarm) != 5 or alarm[2] != ":"
+                    or not (alarm[:2] + alarm[3:]).isdigit()
+                    or int(alarm[:2]) > 23 or int(alarm[3:]) > 59):
+                raise BridgeError("invalid alarm time")
+            return
         if type(payload.get("seconds")) is not int or not 0 <= payload["seconds"] < 360000:
             raise BridgeError("invalid timer duration")
         return
@@ -324,7 +337,7 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
         return
     if op == "bar.event":
         kind = payload.get("kind")
-        if kind not in {"layout", "click", "window_icon", "enter", "leave", "reorder", "scroll", "volume", "dock", "menu_open", "menu_activate", "menu_close", "menu_geometry"}:
+        if kind not in {"layout", "click", "window_icon", "reorder", "scroll", "volume", "dock", "walk", "menu_open", "menu_activate", "menu_close", "menu_geometry"}:
             raise BridgeError("invalid bar event")
         def rect_ok(rect):
             return (isinstance(rect, list) and len(rect) == 4
@@ -355,6 +368,9 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
             value = payload.get("value")
             if type(value) not in {int, float} or not 0 <= value <= 100:
                 raise BridgeError("invalid bar volume")
+        elif kind == "walk":
+            if type(payload.get("distance")) is not int or not 1 <= payload["distance"] <= 100000:
+                raise BridgeError("invalid cat walk")
         else:
             if not isinstance(payload.get("target"), str):
                 raise BridgeError("invalid bar target")

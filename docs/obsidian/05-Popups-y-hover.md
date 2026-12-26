@@ -18,9 +18,7 @@
 
 ## Puertas (pickers centrados)
 
-Search (menú/launcher), Clipboard y Emoji comparten [`PickerOverlay`](../../shell/widgets/pickers/overlay.py). La tarjeta hace un POP corto con escala y opacidad, con un pequeño rebote al abrir. El layout permanece fijo durante la animación; no se redimensiona ni se desplaza el contenido por frame.
-
-La lógica vive en [`shell/ui/door.py`](../../shell/ui/door.py) (`BubblePop`).
+Search (menú/launcher), Clipboard y Emoji son ventanas Qt: `Main.qml`, `ClipboardWindow.qml` y `EmojiWindow.qml`, en [`shell/qt/qml/`](../../shell/qt/qml/).
 
 Hyprland no debe animar estas layers (`layers` → `slide` las hace “caer” desde arriba). En `~/.config/hypr/config/windowrules.lua` hay `layer_rule` `jugoo-puertas-no-anim`.
 
@@ -60,11 +58,27 @@ Cada ventana de la barra se abre a su manera, según lo que es, y al cerrar hace
 | Notas flotantes | `stage/Pinned.qml`: se clavan con su alfiler y se balancean; al cerrar se desclavan y caen, o acaban en una bola de papel si estaban vacías |
 | Quitar un monitor | `stage/Unplug.qml`: un enchufe se suelta y la pregunta sale entre los dos cabos; si se vuelve a activar, se enchufa con su chispa; si no, los cables caen |
 | Audio de un workspace (GTK) | `Deck`: sus ventanas salen en abanico, con sus iconos, y caen en el panel |
-| Radial | el cohete, en `RadialLauncherWindow.qml` |
+| Workspace scratch | `stage/Claw.qml`: la pata del gato de la barra araña la pantalla y las rajas se abren hasta ser el espacio; al cerrar se cosen |
+| Workspace gaming | `stage/Invaders.qml`: una manada de invasores con orejas de gato cruza la pantalla y arrastra la oscuridad; el juego aparece por bloques. Al salir, una nave los revienta |
+| Workspace Música | `stage/Chord.qml`: una púa arrastra una cuerda de guitarra por la pantalla y la suelta; su vibración, al calmarse, deja ver la música. Al salir, la cuerda se rompe |
+| Minimizados | `CapsuleWindow.qml` y `stage/Capsule.qml`: cada ventana viaja en una cápsula de máquina de bolas, con su icono dentro, entre su sitio y la barra; también al minimizar o restaurar una sola |
+| Radial | el cohete llega al eje de un revólver; las apps son sus balas, en `RadialLauncherWindow.qml` |
 
 - [`Stage.qml`](../../shell/qt/qml/stage/Stage.qml): la tabla `acts` (duraciones; `out`: el icono falta de la barra mientras la ventana está abierta; `disguise`: icono que se pone) y un único reloj, `clock`, que va hacia delante o hacia atrás. Se puede dar la vuelta a mitad.
 - **Sin icono** (`alone`: búsqueda, portapapeles, emojis, Steam, notas, bandeja): todo pasa dentro de la ventana, con `Emerge.appear()`. El acto lee el tamaño del panel en vivo, porque la primera vez la ventana aún no lo tiene. Búsqueda y Configuración comparten ventana: `Emerge.become()` cambia de acto.
 - **Lo que llega solo** (avisos, volumen, notas, muelle, monitor): cada uno es un [`Solo.qml`](../../shell/qt/qml/stage/Solo.qml), con su propio reloj, porque pueden coincidir varios y con otra ventana abriéndose. `arrive()` y `leave()` se pueden cruzar a mitad; `mask` funciona como en un acto; `gone` avisa de que ya se puede ocultar la ventana.
+- **Workspaces con animación propia** (scratch, gaming, Música): [`SpaceWindow.qml`](../../shell/qt/qml/SpaceWindow.qml) cubre la pantalla, sin recibir clics, solo mientras dura; su tabla `acts` dice qué acto es de cada uno, y cada acto tiene `change(open)`. [`runtime/espacios.py`](../../shell/qt/runtime/espacios.py) escucha a Hyprland directamente, porque por el host llegaría tarde.
+  - Hyprland cambia en el acto y Jugoo solo dibuja encima. `jugoo_windowrules.lua` cambia la animación que ya está en marcha, y solo si Jugoo puso `JUGOO_SPACES`. En scratch retrasa el fundido hasta que las rajas están abiertas. En gaming y Música ([`Curtain.qml`](../../shell/qt/qml/stage/Curtain.qml)) el cambio espera debajo hasta que el acto lo tapa todo (`dark()` → `JUGOO_SPACE_NOW()`); si la señal no llega, termina solo en 0,7 s.
+  - Necesita las tablas globales `SPECIAL_WORKSPACE_IN` y `WORKSPACES` de `~/.config/hypr/config/animations.lua`, para devolver su animación a los demás.
+  - Uno nuevo de este tipo va en tres sitios: `acts`, `OWN` (`espacios.py`) y `own` (`jugoo_windowrules.lua`); un test comprueba que coinciden.
+  - Minimizados no usa `acts`: `jugoo_windowrules.lua` manda el evento `custom>>jugoo-capsules,…` con cada ventana y sus sitios, y esconde las que llegan con la etiqueta `jugoo-capsule` hasta que su cápsula se abre (o 700 ms como mucho).
+  - Sin juegos, `gaming.lua` vuelve a los 60 ms: antes de tenerlo todo tapado, la manada da la vuelta.
+  - La pata de cada gato está en `assets/cat/keyboard/<gato>/zarpazo/1.svg` (`libreto/zarpazo.py`).
+- **Radial de apps (revólver)**: la app elegida está siempre a la derecha, frente al cañón. `turn` es lo que el tambor ha girado dentro del arma, `aim` adonde apunta el cañón y `entry` lo que queda del giro de entrada; `spin`, la suma, es lo que se ve y lo que descuenta `hitTest`.
+  - Al abrir da una vuelta entera con la curva de `spin.wav` (`entrance`): si se cambia ese sonido, hay que ajustar su duración y su curva. El menú responde mientras tanto.
+  - Flechas y rueda giran una recámara; `change.wav` suena cuando cada una encaja (`countChambers()`). Apuntar con el ratón solo enseña el nombre: si girara, la app se escaparía del puntero.
+  - Al elegir (`choose()`), el arma gira hacia el cursor (`swing`, 70 ms como mucho con la duración normal del tema), se queda apuntando 34 ms y dispara. El culatazo (`kick`) espera a que la bala haya salido: antes, el cañón parecía no haber llegado. Si se pulsa otra app, ella casi no se mueve: es el cañón el que va. Con el cursor en el eje, dispara a la derecha. El disparo dura lo mismo que el cierre.
+  - Sonidos: `assets/revolver/*.wav` (`spin` y `change` son del usuario; `shot` sale de `libreto/revolver.py`); los mezcla [`servicios/audio/revolver.py`](../../shell/servicios/audio/revolver.py) en un solo canal.
 - **Clic fuera**: el botón de la barra que abrió la ventana no cuenta como fuera (`QtCenterHost._bar_button`); si contara, el mismo clic la cerraría y la volvería a abrir.
 - **Un acto nuevo**: un archivo basado en `Act.qml`, dibujado en px de la pantalla en función de `cue` (parte del icono) y `t` (parte de la ventana). Se pinta dos veces, en [`StageWindow.qml`](../../shell/qt/qml/StageWindow.qml) (franja de la barra) y en la ventana ([`Emerge.qml`](../../shell/qt/qml/stage/Emerge.qml)). `mask` dice qué se ve del panel; `growX/growY`, su tamaño (nunca más de 1). Dentro de `mask`, ocultar con `opacity`: `visible` no se nota en una capa oculta.
 - **Sin esperas**: el icono sale en cuanto su capa está en pantalla; solo si llega antes que la ventana la espera. El teclado es de la ventana desde el principio. Si algo falla, la ventana se abre igual.
@@ -72,11 +86,14 @@ Cada ventana de la barra se abre a su manera, según lo que es, y al cerrar hace
 - Hyprland compara el título entero, y Qt le añade « — Jugoo Qt Center»: las reglas terminan en `.*$`.
 - Las ventanas Qt ya no se desintegran al cerrar; ese ajuste queda solo para los popups GTK. Con las animaciones apagadas o la barra escondida, abren y cierran como siempre.
 
-## Cronómetro y temporizador: una ventana que no se cierra sola
+## Cronómetro, temporizador y alarmas: una ventana que no se cierra sola
 
-Clic derecho en la hora la abre y la cierra (el izquierdo sigue siendo el calendario). No es un panel: como las notas flotantes, no pasa por `show`/`hide` del centro Qt, así que un clic fuera no la toca. Se cierra con ✕, Esc u otro clic derecho, y sigue contando cerrada. Su regla de Hyprland (`SHELL-QT-CRONO`) la fija en todos los workspaces.
+Clic derecho en la hora la abre y la cierra (el izquierdo sigue siendo el calendario). No es un panel: como las notas flotantes, no pasa por `show`/`hide` del centro Qt. Se cierra con ✕, Esc u otro clic derecho, y sigue contando cerrada. Su regla de Hyprland (`SHELL-QT-CRONO`) la fija en todos los workspaces.
 
-- [`shell/qt/runtime/crono.py`](../../shell/qt/runtime/crono.py): la cuenta, con `CLOCK_BOOTTIME`.
+- **Clic fuera**: si el temporizador o el cronómetro cuentan, la ventana se va y el tiempo sigue junto al gato ([`bar/CronoChip.qml`](../../shell/qt/qml/bar/CronoChip.qml)); un clic en el chip la vuelve a abrir en el reloj que cuenta. Parado, sonando o mientras se escribe la hora, un clic fuera no la toca. El chip lee el crono por `CenterApi.crono`, que avisa una vez por segundo: en QML no hay ningún temporizador. El clic lo avisa Hyprland (`dismiss-popups-outside`) y el host lo compara con la ventana, solo mientras ella lo pide (`crono.watch`): no vale perder el foco, porque el foco sigue al ratón.
+- **El chasquido** de cada segundo se oye con la ventana abierta y también con el tiempo en la barra (`CRONO_BAR_CLICKS` en `config.py`). Con la barra escondida, calla. Si cuentan los dos, suena uno.
+- **Alarmas** (tercera pestaña): la hora con dos ruletas, «Una vez» o «Cada día», y se guardan en `~/.local/share/waybar-shell/alarmas.json`. Siguen la hora de la pared, no `CLOCK_BOOTTIME`. Sin alarmas encendidas no hay temporizador; con alguna, despierta al cambiar de minuto. Si el equipo dormía, la que pasó hace menos de 30 min suena al despertar y una de una vez más vieja se apaga sin sonar. Al sonar abre la ventana, avisa con una notificación y se puede posponer 5 min.
+- [`shell/qt/runtime/crono.py`](../../shell/qt/runtime/crono.py): la cuenta, con `CLOCK_BOOTTIME`, y las alarmas (`Alarmas`).
 - [`shell/qt/qml/CronoWindow.qml`](../../shell/qt/qml/CronoWindow.qml) y [`crono/TimeWheel.qml`](../../shell/qt/qml/crono/TimeWheel.qml): el aro, las ruletas y el balanceo.
 - [`shell/servicios/audio/chasquido.py`](../../shell/servicios/audio/chasquido.py): el chasquido y la alarma, por un solo canal de libpulse. No usar `pw-play` por segundo: cada proceso despierta al servicio de audio.
 - [`shell/qt/host/crono.py`](../../shell/qt/host/crono.py): dónde se abre y el aviso al terminar.
@@ -97,10 +114,12 @@ El popup multimedia es un reproductor vertical (portada, transporte, loop, volum
 - **Reproductor**: siempre Rustica (sin fallback a otras fuentes). Si no corre, la barra/popup muestran estado vacío y play lo lanza.
 - **Ventana**: fuentes no musicales (nunca Rustica) + tarjeta con play/pausa; el cava sigue esa fuente.
 - El bloque de la barra siempre abre el popup (también sin fuentes MPRIS).
-| Audio por workspace | [`shell/widgets/espacios_trabajo/workspace_audio_popup.py`](../../shell/widgets/espacios_trabajo/workspace_audio_popup.py) | `workspace_interaction.py` |
 | Panel de workspace | [`shell/widgets/espacios_trabajo/workspace_panel.py`](../../shell/widgets/espacios_trabajo/workspace_panel.py) | `workspace_interaction.py` |
-| Notificaciones | [`shell/widgets/notificaciones/notification_popup.py`](../../shell/widgets/notificaciones/notification_popup.py) | `notifications.py` |
-| OSD de volumen | [`shell/widgets/audio/volume_osd.py`](../../shell/widgets/audio/volume_osd.py) | `volume_osd.py` |
-| Menú de energía | [`shell/widgets/barra/power.py`](../../shell/widgets/barra/power.py) | `PowerWidget` |
+| Notificaciones | [`NotificationsWindow.qml`](../../shell/qt/qml/NotificationsWindow.qml) (Qt) | `notifications.py` |
+| OSD de volumen | [`VolumeOsdWindow.qml`](../../shell/qt/qml/VolumeOsdWindow.qml) (Qt) | `volume_osd.py` |
+| Calendario | [`shell/widgets/barra/calendar_popup.py`](../../shell/widgets/barra/calendar_popup.py) | `calendar.py` |
+| Memoria | [`shell/widgets/barra/memory_popup.py`](../../shell/widgets/barra/memory_popup.py) | `stats.py` |
+| Apps ancladas | [`shell/widgets/barra/pinned_popup.py`](../../shell/widgets/barra/pinned_popup.py) | `pinned_apps.py` |
+| Menú de energía | `shell/qt/qml/` (Qt) | `control_center.py` (abrir) y `power.py` (acciones) |
 
 Cuando el comportamiento de cierre sea extraño, sigue primero el controller y después `PopupOutsideDismiss`; no empieces por CSS.

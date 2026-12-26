@@ -61,7 +61,16 @@ class CenterApi(QObject):
     weatherSearchDone = pyqtSignal(str)
     # Right click on the clock: open or close the timer/stopwatch window.
     cronoToggled = pyqtSignal(int, int)
+    cronoChanged = pyqtSignal()
+    cronoOutside = pyqtSignal()  # a click outside its window, while it is watched
     stageFall = pyqtSignal(str, int, int)
+    spaceChanged = pyqtSignal(str, str, bool)  # name, monitor, open (runtime/espacios.py)
+    # SpaceWindow.qml: it draws those changes; it is all dark, Hyprland can change now.
+    spacesReady = pyqtSignal(bool)
+    spaceDark = pyqtSignal()
+    # CapsuleWindow.qml: the windows that are minimized or come back, and one that has arrived.
+    capsulesMoved = pyqtSignal(str, str)  # monitor, JSON (Espacios.capsules)
+    capsuleOpened = pyqtSignal(str)  # address
     radialJsonChanged = pyqtSignal()
     notificationPopupHeightChanged = pyqtSignal()
     notificationsJsonChanged = pyqtSignal()
@@ -84,6 +93,7 @@ class CenterApi(QObject):
         from .theme_background import register_theme_background
         register_theme_background()
         self._animate_close = False
+        self._crono: QObject | None = None
         self._visible = False
         self._view = "search"
         self._category = "general"
@@ -120,6 +130,7 @@ class CenterApi(QObject):
         self._weather_json = "{}"
         self._weather_anchor_json = "{}"
         self._radial_json = '{"visible":false}'
+        self._revolver = None  # its sounds, made the first time it opens
         self._notification_popup_height = 540
         self._notifications_json = "{}"
         self._app_rules_json = "{}"
@@ -154,6 +165,8 @@ class CenterApi(QObject):
         except Exception:  # noqa: BLE001
             pass
         self._client.close()
+        if self._revolver is not None:
+            self._revolver.close()
 
     @pyqtProperty(bool, notify=visibleChanged)
     def animateClose(self) -> bool:
@@ -293,6 +306,20 @@ class CenterApi(QObject):
     def barSpectrumJson(self):
         return self._bar_spectrum_json
 
+    # The timer/stopwatch/alarms (runtime/crono.py) for the bar's chip. Through
+    # CenterApi and not its own singleton: a bar without it just shows no chip.
+    @pyqtProperty(QObject, notify=cronoChanged)
+    def crono(self) -> QObject | None:
+        return self._crono
+
+    @pyqtSlot(bool)
+    def watchCronoOutside(self, on: bool) -> None:
+        self._safe_request("crono.watch", {"on": on})
+
+    def set_crono(self, crono: QObject | None) -> None:
+        self._crono = crono
+        self.cronoChanged.emit()
+
     @pyqtProperty(QObject, notify=barJsonChanged)
     def barScreen(self):
         from PyQt6.QtGui import QGuiApplication
@@ -302,6 +329,15 @@ class CenterApi(QObject):
         from PyQt6.QtCore import QPoint
         fallback = QGuiApplication.screenAt(QPoint(*origin)) if origin else None
         return next((screen for screen in screens if screen.name() == name), fallback or QGuiApplication.primaryScreen())
+
+    @pyqtSlot(str, result=QObject)
+    def screenNamed(self, name: str):
+        from PyQt6.QtGui import QGuiApplication
+        from PyQt6.QtQml import QQmlEngine
+        screen = next((screen for screen in QGuiApplication.screens() if screen.name() == name), None) or self.barScreen
+        # What a slot returns belongs to QML, whose garbage collector would delete the screen.
+        QQmlEngine.setObjectOwnership(screen, QQmlEngine.ObjectOwnership.CppOwnership)
+        return screen
 
     @pyqtSlot(str, bool)
     def glass(self, title: str, on: bool) -> None:
@@ -643,6 +679,13 @@ class CenterApi(QObject):
         self._safe_request("radial.event", {"session": state.get("session", 0),
                            "kind": kind, "id": app_id, "visible": visible})
 
+    @pyqtSlot(str)
+    def radialSound(self, name):
+        if self._revolver is None:
+            from ...servicios.audio.revolver import Revolver
+            self._revolver = Revolver()
+        self._revolver.play(name)
+
     @pyqtSlot(QObject)
     def prepareRadialWindow(self, window):
         from PyQt6.QtGui import QWindow
@@ -894,6 +937,13 @@ class CenterApi(QObject):
         from ...servicios.teclado.gatos import idle_uri
 
         return idle_uri(name)
+
+    @pyqtSlot(str, result=str)
+    def cursorPreviews(self, name: str) -> str:
+        """JSON list of images of a mouse cursor, read straight from the files."""
+        from ...servicios.escritorio.cursores import vistas
+
+        return json.dumps(vistas(name))
 
     @pyqtSlot(result=str)
     def themeCatalog(self) -> str:
@@ -1533,6 +1583,9 @@ class CenterApi(QObject):
             return
         if op == "stage.fall":
             self.stageFall.emit(str(payload.get("target", "")), int(payload.get("x", 0)), int(payload.get("y", 0)))
+            return
+        if op == "crono.outside":
+            self.cronoOutside.emit()
             return
         if op == "crono.toggle":
             self.cronoToggled.emit(int(payload.get("x", 0)), int(payload.get("y", 0)))

@@ -9,6 +9,7 @@ from gi.repository import GLib
 
 from .. import config as shell_config
 from ..eventbus import EventBus
+from ..servicios.escritorio.cursores import Cursores
 from .layout_model import default_layout_json
 from .night_mode import NightModeService, NightModeStatus
 from .schema import (
@@ -86,6 +87,7 @@ class SettingsManager:
         self._keyboard_cat_sync: Callable[[], None] | None = None
         self._color_restore: Callable[[], None] | None = None
         self._night = NightModeService(on_status=self._emit_night_status)
+        self._cursors = Cursores()
         self._schedule_source_id = 0
         self._register_builtin_hooks()
 
@@ -171,6 +173,10 @@ class SettingsManager:
             from ..servicios.teclado.gatos import cat_choices
 
             return cat_choices()
+        if key == "cursores.tema":
+            from ..servicios.escritorio.cursores import cursor_choices
+
+            return cursor_choices()
         if key == "apariencia.ui_font" and self._font_choices is not None:
             from ..ui.fonts import SYSTEM_UI_FONT_CHOICE, normalize_ui_font
 
@@ -265,10 +271,15 @@ class SettingsManager:
         self._hooks["popups.volume_osd_hide_ms"] = self._apply_volume_osd
         self._hooks["widgets.workspace_accent_colors_json"] = self._apply_workspace_accents
         self._hooks["barra.keyboard_cat_enabled"] = self._apply_keyboard_cat
+        self._hooks["barra.keyboard_cat_walk_enabled"] = self._apply_keyboard_cat
+        self._hooks["barra.keyboard_cat_walk_minutes"] = self._apply_keyboard_cat
+        self._hooks["barra.keyboard_cat_walk_minutes_max"] = self._apply_keyboard_cat
         self._hooks["barra.keyboard_cat_style"] = self._apply_keyboard_cat
         self._hooks["barra.keyboard_cat_rotation"] = self._apply_keyboard_cat
         self._hooks["barra.keyboard_cat_rotation_minutes"] = self._apply_keyboard_cat
         self._hooks["barra.keyboard_cat_rotation_presses"] = self._apply_keyboard_cat
+        self._hooks["cursores.tema"] = self._apply_cursor
+        self._hooks["cursores.tamano"] = self._apply_cursor
         self._hooks["multimedia.visualizer_enabled"] = self._apply_visualizer
         self._hooks["multimedia.visualizer_style"] = self._apply_visualizer
         self._hooks["ia.watcher_enabled"] = self._apply_task_watcher
@@ -351,8 +362,7 @@ class SettingsManager:
     def _apply_workspace_accents(
         self, _manager: SettingsManager, _definition: SettingDef, value: Any
     ) -> None:
-        from ..ui.workspace_accents import set_current_accent_colors
-        from ..widgets.barra.workspace import WORKSPACE_ACCENTS_CHANGED
+        from ..ui.workspace_accents import WORKSPACE_ACCENTS_CHANGED, set_current_accent_colors
 
         set_current_accent_colors(str(value or ""))
         self._event_bus.emit(WORKSPACE_ACCENTS_CHANGED, None)
@@ -375,6 +385,11 @@ class SettingsManager:
     ) -> None:
         if self._keyboard_cat_sync is not None:
             self._keyboard_cat_sync()
+
+    def _apply_cursor(
+        self, _manager: SettingsManager, _definition: SettingDef, _value: Any
+    ) -> None:
+        self._cursors.poner(self.get("cursores.tema"), self.get("cursores.tamano"))
 
     def _apply_visualizer(
         self, _manager: SettingsManager, _definition: SettingDef, _value: Any

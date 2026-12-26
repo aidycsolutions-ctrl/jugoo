@@ -27,6 +27,8 @@ Item {
         "widgets.task_categories_json": taskCategoriesEditor,
         "widgets.task_priorities_json": taskPrioritiesEditor,
         "barra.keyboard_cat_style": keyboardCatEditor,
+        "barra.keyboard_cat_walk_minutes": catWalkEditor,
+        "cursores.tema": cursorEditor,
         "barra.widget_scale": widgetSizesEditor,
         "multimedia.notification_sound_path": soundEditor,
         "multimedia.startup_sound_path": soundEditor
@@ -270,6 +272,20 @@ Item {
             definition: parent ? parent.definition : ({})
             value: root.valueOf(definition.key) || ""
             catalog: root.catalog
+        }
+    }
+    Component {
+        id: catWalkEditor
+        CatWalkEditor {
+            definition: parent ? parent.definition : ({})
+            values: root.catalog.values || ({})
+        }
+    }
+    Component {
+        id: cursorEditor
+        CursorEditor {
+            definition: parent ? parent.definition : ({})
+            value: root.valueOf(definition.key) || ""
         }
     }
     Component {

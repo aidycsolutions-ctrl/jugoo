@@ -14,7 +14,7 @@ from PyQt6.QtTest import QTest
 from shell.qt.bridge.protocol import BridgeError, Message, decode_line, encode_message
 from shell.qt.host.crono import QtCronoWindow, duration_text
 from shell.qt.runtime.api import CenterApi
-from shell.qt.runtime.crono import Contador, CronoApi
+from shell.qt.runtime.crono import Alarmas, Contador, CronoApi
 from shell.servicios.audio import chasquido
 from shell.tests.qt_support import esperar, gui_application
 from shell.tests.test_qt_bar import bar  # noqa: F401  (fixture)
@@ -43,8 +43,10 @@ def reloj():
 
 
 @pytest.fixture
-def crono(reloj):
-    api = CronoApi(sounds=Mock(), on_finished=Mock(), now=reloj, focus=Mock())
+def crono(reloj, tmp_path):
+    # Las alarmas, en un archivo de la prueba: nunca en ~/.local/share.
+    api = CronoApi(sounds=Mock(), on_finished=Mock(), now=reloj, focus=Mock(),
+                   alarms=Alarmas(path=tmp_path / "alarmas.json"))
     yield api
     api.close()
 
@@ -114,7 +116,7 @@ def test_solo_suena_el_que_se_ve_y_la_alarma_se_corta(crono, reloj):
     timer.setPart(2, 3)
     timer.toggle()
     _pasar(timer, reloj, 1)
-    crono._sounds.click.assert_not_called()  # cerrada: en silencio
+    crono._sounds.click.assert_not_called()  # ni ventana ni barra: en silencio
     crono.setWindowVisible(True)
     _pasar(timer, reloj, 1)
     crono._sounds.click.assert_called_once_with(1)
@@ -149,9 +151,9 @@ def test_clic_derecho_en_la_hora_abre_el_crono_y_el_izquierdo_el_calendario(bar)
     bar.center.crono = Mock()
     bar.handle(dict(kind="click", target="clock", button=3, rect=[900, 5, 95, 40]))
     bar.center.crono.toggle.assert_called_once_with({"x": 900, "y": 5, "width": 95, "height": 40})
-    bar.shell.clock_widget._toggle_calendar.assert_not_called()
+    bar.shell.calendar_controller.toggle_popup.assert_not_called()
     bar.handle(dict(kind="click", target="clock", button=1, rect=[900, 5, 95, 40]))
-    bar.shell.clock_widget._toggle_calendar.assert_called_once()
+    bar.shell.calendar_controller.toggle_popup.assert_called_once()
     bar.center.crono.toggle.assert_called_once()
 
 

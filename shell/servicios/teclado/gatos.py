@@ -9,7 +9,8 @@ animación, con un número como nombre que dice el orden::
         saludar/1.png 2.png 3.png 4.png
 
 Solo ``idle`` es obligatorio. Un estado sin carpeta, o con la carpeta vacía,
-es un estado que ese gato no tiene. Valen SVG, PNG y WebP. El nombre que se
+es un estado que ese gato no tiene. En ``caminar``, los tres primeros lo
+llevan de reposo a caminar y el bucle empieza en el cuarto. Valen SVG, PNG y WebP. El nombre que se
 muestra sale del de la carpeta, sin el sufijo ``_svg`` que trae el zip
 (``demonio_negro_svg`` -> «Demonio negro»).
 
@@ -21,6 +22,7 @@ Desde Jugoo solo se añaden; para quitar uno hay que borrar su línea a mano.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 import re
 import struct
@@ -70,6 +72,13 @@ def cuadros(carpeta: Path, estado: str) -> tuple[Path, ...]:
     except OSError:
         return ()
     return tuple(numerados[numero] for numero in sorted(numerados))
+
+
+@lru_cache(maxsize=None)
+def zarpa(carpeta: Path) -> str:
+    """La pata con la que abre el workspace scratch (``libreto/zarpazo.py``), o la de otro."""
+    propia = cuadros(carpeta, "zarpazo") or cuadros(cats_root() / "explorador", "zarpazo")
+    return propia[0].as_uri() if propia else ""
 
 
 def _vetados() -> frozenset[str]:

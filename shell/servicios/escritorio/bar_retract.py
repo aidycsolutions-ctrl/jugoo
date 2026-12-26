@@ -62,35 +62,6 @@ def compute_bar_retract_px(
     return min(int(needed), bar_height)
 
 
-def revealed_retract_px(*, overlap_px: int, held_open: bool) -> int:
-    """Keep the bar visible once the pointer has touched the top edge."""
-    if held_open or overlap_px <= 0:
-        return 0
-    return max(0, int(overlap_px))
-
-
-def step_retract_px(
-    *,
-    current: float,
-    target: float,
-    rate: float = 0.42,
-    min_step: float = 2.0,
-) -> float:
-    """Ease ``current`` toward ``target`` for a soft retract animation.
-
-    The defaults are quick enough to follow a dragged window; a lower ``rate``
-    gives the slower glide used when the bar hides/returns for fullscreen.
-    """
-    delta = float(target) - float(current)
-    if abs(delta) < 0.5:
-        return float(target)
-    # Never stalls near the end thanks to ``min_step``.
-    step = max(float(min_step), abs(delta) * float(rate))
-    if delta > 0:
-        return min(float(target), float(current) + step)
-    return max(float(target), float(current) - step)
-
-
 # Hyprland ``fullscreen`` is a bit mask: 1 = maximize (respects the bar's
 # reserved zone), 2 = real fullscreen (covers the bar).
 _FULLSCREEN_BIT = 2

@@ -1,4 +1,6 @@
 """Cada ventana sale de su icono de la barra a su manera, y al cerrar vuelve a serlo."""
+import json
+import math
 import os
 from dataclasses import asdict
 from pathlib import Path
@@ -7,7 +9,7 @@ from unittest.mock import Mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
-from PyQt6.QtCore import Q_ARG, Q_RETURN_ARG, QPointF, QObject, QUrl
+from PyQt6.QtCore import Q_ARG, Q_RETURN_ARG, QMetaObject, QPoint, QPointF, QObject, Qt, QUrl
 from PyQt6.QtQml import QQmlApplicationEngine, QQmlProperty, qmlRegisterSingletonInstance
 from PyQt6.QtTest import QTest
 
@@ -21,7 +23,7 @@ from shell.widgets.aplicaciones.radial_layout import radial_layout
 VENTANAS = ("BarWindow", "StageWindow", "NotificationsWindow", "PowerWindow", "TasksWindow", "WeatherWindow",
             "NetworkWindow", "BluetoothWindow", "RadialLauncherWindow", "Main",
             "ClipboardWindow", "EmojiWindow", "SteamWindow", "NotesWindow", "TrayMenuWindow", "NotificationToastWindow",
-            "VolumeOsdWindow", "AppDockWindow", "MonitorConfirmWindow", "FloatingNotes")
+            "VolumeOsdWindow", "AppDockWindow", "MonitorConfirmWindow", "FloatingNotes", "SpaceWindow", "CapsuleWindow")
 
 
 @pytest.fixture
@@ -465,6 +467,93 @@ def test_el_cohete_aguanta_abrir_y_cerrar_deprisa(jugoo):
     assert not win.isVisible() and cohete.scale() == 1
 
 
+def _disparos(jugoo):
+    return [c.args[1]["id"] for c in jugoo.api._safe_request.call_args_list
+            if c.args[0] == "radial.event" and c.args[1]["kind"] == "activate"]
+
+
+def _abrir_radial(jugoo, sesion=1, frenar=True):
+    """Abierto del todo, con los sonidos apuntados en vez de oídos."""
+    jugoo.api._revolver = Mock()
+    _radial(jugoo, sesion, True)
+    win = jugoo.RadialLauncherWindow
+    sonidos = jugoo.api._revolver.play
+    assert esperar(lambda: win.property("progress") == 1, 2000)
+    assert win.property("entry") < 0 or not frenar  # ya responde, y el tambor aún gira con su sonido
+    assert not frenar or esperar(lambda: win.property("entry") == 0, 1000)
+    assert [c.args[0] for c in sonidos.call_args_list] == ["arm", "spin"]
+    sonidos.reset_mock()
+    return win, lambda: [c.args[0] for c in sonidos.call_args_list]
+
+
+def test_el_tambor_gira_hasta_poner_la_app_a_la_derecha(jugoo):
+    _barra(jugoo)
+    win, sonidos = _abrir_radial(jugoo)
+    ocho = 2 * math.pi / 8
+    antes = win.property("spin")
+    QTest.keyClick(win, Qt.Key.Key_Down)
+    assert win.property("selected") == 1
+    assert esperar(lambda: win.property("turn") == win.property("aimed"), 1000)
+    assert win.property("spin") == pytest.approx(antes - ocho)
+    assert sonidos() == ["change"]  # uno por app, cuando encaja
+    # Tecla mantenida: sigue girando hacia el mismo lado, también al pasar por la última.
+    for _ in range(9):
+        QTest.keyClick(win, Qt.Key.Key_Down)
+        QTest.qWait(15)
+    assert esperar(lambda: win.property("turn") == win.property("aimed"), 1000)
+    assert win.property("selected") == 2 and win.property("spin") == pytest.approx(antes - 10 * ocho)
+    assert _disparos(jugoo) == [] and win.property("aim") == 0
+
+
+def test_apuntar_no_gira_y_pulsar_otra_lleva_el_canon_hasta_ella(jugoo):
+    _barra(jugoo)
+    win, sonidos = _abrir_radial(jugoo)
+    centro = win.property("geometry").toVariant()
+    x, y = centro["center_x"], centro["center_y"]
+    abajo = QPoint(round(x), round(y + 55))  # la tercera, a dos recámaras de la elegida
+    QTest.mouseMove(win, abajo)
+    assert win.property("pointed") == 2 and win.property("selected") == 0 and sonidos() == []
+    quieto = win.property("spin")
+    QTest.mouseClick(win, Qt.MouseButton.LeftButton, pos=abajo)
+    assert win.property("selected") == 2 and _disparos(jugoo) == []  # primero gira el cañón
+    QTest.keyClick(win, Qt.Key.Key_Down)  # con el gatillo apretado ya no se cambia
+    assert win.property("selected") == 2
+    assert esperar(lambda: _disparos(jugoo) == ["app-2"], 1000)
+    assert sonidos()[-2:] == ["change", "shot"] and win.property("fired")
+    assert win.property("aim") == pytest.approx(math.pi / 2, abs=0.02)
+    assert win.property("spin") == pytest.approx(quieto, abs=0.02)  # la app no se movió
+    _radial(jugoo, 1, False)
+    for cuadro in range(12):
+        _capturar(win, f"disparo-{cuadro:02}")
+        QTest.qWait(12)
+    assert esperar(lambda: not win.isVisible(), 1000)
+    assert sonidos().count("shot") == 1 and _icono(jugoo, "radial").scale() == 1
+    win, sonidos = _abrir_radial(jugoo, 2)  # recargado, y donde se quedó
+    assert not win.property("fired") and win.property("selected") == 2
+
+
+@pytest.mark.parametrize("frenar", [True, False])
+def test_enter_dispara_la_elegida_hacia_el_cursor(jugoo, frenar):
+    _barra(jugoo)
+    win, sonidos = _abrir_radial(jugoo, frenar=frenar)  # también antes de que el tambor pare
+    centro = win.property("geometry").toVariant()
+    QTest.mouseMove(win, QPoint(round(centro["center_x"] - 200), round(centro["center_y"] - 200)))
+    QTest.keyClick(win, Qt.Key.Key_Return)
+    assert esperar(lambda: _disparos(jugoo) == ["app-0"], 1000)
+    assert sonidos()[-1] == "shot" and win.property("aim") == pytest.approx(-3 * math.pi / 4, abs=0.02)
+    assert math.cos(win.property("spin") - math.pi / 2 - win.property("aim")) == pytest.approx(1)
+
+
+def test_escape_mientras_gira_no_dispara(jugoo):
+    _barra(jugoo)
+    win, sonidos = _abrir_radial(jugoo)
+    centro = win.property("geometry").toVariant()
+    QTest.mouseClick(win, Qt.MouseButton.LeftButton, pos=QPoint(round(centro["center_x"] - 55), round(centro["center_y"])))
+    QTest.keyClick(win, Qt.Key.Key_Escape)
+    QTest.qWait(500)
+    assert _disparos(jugoo) == [] and "shot" not in sonidos()
+
+
 def test_un_popup_gtk_avisa_al_icono_de_su_bloque(bar):  # noqa: F811
     from shell import popup_spawn
     bar.center._server.broadcast.reset_mock()
@@ -477,3 +566,132 @@ def test_un_popup_gtk_avisa_al_icono_de_su_bloque(bar):  # noqa: F811
     bar.center._server.broadcast.reset_mock()
     popup_spawn.on_bar_popup(SimpleNamespace(), SimpleNamespace(y=60))
     bar.center._server.broadcast.assert_not_called()
+
+
+def test_scratch_se_abre_de_un_zarpazo_y_se_cose_al_cerrar(jugoo):
+    zarpa = QML.parents[1] / "assets/cat/keyboard/demonio_negro/zarpazo/1.svg"
+    _barra(jugoo, cat={"enabled": True, "source": "", "paw": zarpa.as_uri()})
+    capa, garra = jugoo.SpaceWindow, jugoo.SpaceWindow.findChild(QObject, "claw")
+    assert garra.property("paw").toLocalFile() == str(zarpa)
+    cambia = jugoo.api.spaceChanged.emit
+    cambia("minimizados", "", True)
+    assert not capa.isVisible()  # ese no es suyo
+    for abre in (True, False):
+        cambia("scratch", "", abre)
+        assert capa.isVisible() and esperar(lambda: garra.property("busy"), 1000)
+        assert garra.property("leaving") is not abre
+        QTest.qWait(120)
+        _capturar(capa, f"zarpazo-{'abre' if abre else 'cierra'}")
+        assert esperar(lambda: not capa.isVisible(), 3000) and not garra.property("busy")
+    # Dos veces seguidas: se da la vuelta donde iba, sin empezar otra vez.
+    cambia("scratch", "", True)
+    assert esperar(lambda: garra.property("t") > 0.3 and garra.property("busy"), 1000)
+    cambia("scratch", "", False)
+    assert garra.property("leaving") and 0.3 < garra.property("t") < 1
+    assert esperar(lambda: not capa.isVisible(), 3000)
+
+
+def test_sin_animaciones_scratch_no_espera_a_nadie(jugoo):
+    avisos = []
+    jugoo.api.spacesReady.connect(avisos.append)
+    _barra(jugoo)
+    for acto, espacio in (("claw", "scratch"), ("invaders", "gaming"), ("chord", "Musica")):
+        jugoo.SpaceWindow.findChild(QObject, acto).setProperty("still", True)
+        jugoo.api.spaceChanged.emit(espacio, "", True)
+        assert not jugoo.SpaceWindow.isVisible()
+    assert avisos == [False]
+
+
+@pytest.mark.parametrize("espacio, acto", [("gaming", "invaders"), ("Musica", "chord")])
+def test_gaming_y_musica_lo_tapan_todo_mientras_hyprland_cambia(jugoo, espacio, acto):
+    _barra(jugoo)
+    capa, manada = jugoo.SpaceWindow, jugoo.SpaceWindow.findChild(QObject, acto)
+    oscuro = []  # cuándo puede cambiar Hyprland: todo tapado, una sola vez
+    jugoo.api.spaceDark.connect(lambda: oscuro.append((manada.property("out"), manada.property("t"))))
+    cambia = jugoo.api.spaceChanged.emit
+    for entra in (True, False):
+        cambia(espacio, "", entra)
+        assert capa.isVisible() and esperar(lambda: manada.property("busy"), 1000)
+        assert manada.property("out") is not entra
+        for cuadro in range(4):
+            QTest.qWait(60)
+            _capturar(capa, f"{espacio}-{'entra' if entra else 'sale'}-{cuadro}")
+        assert esperar(lambda: not capa.isVisible(), 3000)
+        assert len(oscuro) == 1 and oscuro[0][0] is not entra
+        cuando = oscuro.pop()[1]
+        assert cuando >= manada.property("full") if entra else manada.property("shut") <= 1 - cuando < 0.6
+    # Si vuelve antes de estar tapado (gaming sin juegos), da la vuelta.
+    cambia(espacio, "", True)
+    assert esperar(lambda: manada.property("t") > 0.05 and manada.property("busy"), 1000)
+    cambia(espacio, "", False)
+    assert manada.property("leaving") and not manada.property("out")
+    assert esperar(lambda: not capa.isVisible(), 3000)
+    # De un espacio con animación a otro: manda el último.
+    cambia(espacio, "", True)
+    QTest.qWait(60)
+    cambia("scratch", "", True)
+    garra = capa.findChild(QObject, "claw")
+    assert esperar(lambda: garra.property("busy"), 1000) and not manada.property("busy")
+    assert esperar(lambda: not capa.isVisible(), 3000)
+
+
+def test_qml_no_se_queda_con_la_pantalla(jugoo):
+    """Lo que devuelve un slot es de QML, y su limpieza de memoria borraría la pantalla de Qt."""
+    from PyQt6.QtGui import QGuiApplication
+    from PyQt6.QtQml import QQmlEngine, qmlEngine
+    _barra(jugoo)
+    jugoo.api.spaceChanged.emit("scratch", "", True)
+    assert esperar(lambda: not jugoo.SpaceWindow.isVisible(), 3000)
+    assert (QQmlEngine.objectOwnership(QGuiApplication.primaryScreen())
+            == QQmlEngine.ObjectOwnership.CppOwnership)
+    qmlEngine(jugoo.SpaceWindow).collectGarbage()
+    QTest.qWait(50)
+    assert QGuiApplication.screens() and jugoo.SpaceWindow.screen().size().width() > 0
+
+
+def _capsulas(jugoo, *movimientos):
+    pantalla = jugoo.BarWindow.screen()
+    esquina = pantalla.geometry()
+    sitio = lambda r: r and [r[0] + esquina.x(), r[1] + esquina.y(), *r[2:]]
+    jugoo.api.capsulesMoved.emit(pantalla.name(), json.dumps(
+        [{"address": a, "from": sitio(de), "to": sitio(a_donde)} for a, de, a_donde in movimientos]))
+
+
+def _bola(jugoo, direccion):
+    return next((i for i in jugoo.CapsuleWindow.contentItem().childItems()
+                 if i.objectName() == "capsule:" + direccion), None)
+
+
+def test_las_minimizadas_viajan_en_capsulas(jugoo):
+    _barra(jugoo)
+    capa, abiertas = jugoo.CapsuleWindow, []
+    jugoo.api.capsuleOpened.connect(abiertas.append)
+    # Se va a la barra: nadie tiene que enseñar nada.
+    _capsulas(jugoo, ("0xa1", [0, 40, 400, 300], None))
+    assert capa.isVisible() and _bola(jugoo, "0xa1").property("held") == 1
+    assert esperar(lambda: not capa.isVisible(), 2500) and not abiertas
+    # Se abre el espacio: cada una avisa al abrirse, y la capa se va cuando acaban todas.
+    _capsulas(jugoo, ("0xa1", None, [0, 40, 400, 300]), ("0xa2", None, [400, 40, 400, 300]))
+    assert esperar(lambda: len(abiertas) == 2, 2500) and sorted(abiertas) == ["0xa1", "0xa2"]
+    assert esperar(lambda: not capa.isVisible(), 2500) and capa.property("count") == 0
+
+
+def test_varias_capsulas_que_acaban_a_la_vez_no_dejan_la_capa(jugoo):
+    _barra(jugoo)
+    _capsulas(jugoo, ("0xa1", [0, 40, 400, 300], None), ("0xa2", [400, 40, 400, 300], None))
+    assert esperar(lambda: _bola(jugoo, "0xa2").property("busy"), 1000)
+    for direccion in ("0xa1", "0xa2"):
+        QMetaObject.invokeMethod(_bola(jugoo, direccion), "end")
+    QTest.qWait(30)
+    assert not jugoo.CapsuleWindow.isVisible()
+
+
+def test_una_capsula_se_da_la_vuelta_en_el_aire(jugoo):
+    _barra(jugoo)
+    _capsulas(jugoo, ("0xa1", [0, 400, 400, 300], None))
+    assert esperar(lambda: 0.2 < _bola(jugoo, "0xa1").property("f") < 0.9, 1500)
+    antes = _bola(jugoo, "0xa1").property("cy")
+    _capsulas(jugoo, ("0xa1", None, [0, 400, 400, 300]))
+    assert jugoo.CapsuleWindow.property("count") == 1
+    assert abs(_bola(jugoo, "0xa1").property("cy") - antes) < 60
+    assert esperar(lambda: not jugoo.CapsuleWindow.isVisible(), 2500)

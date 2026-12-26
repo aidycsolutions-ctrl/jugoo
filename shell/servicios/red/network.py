@@ -57,7 +57,6 @@ from .network_hotspot import (
 )
 
 NETWORK_CHANGED = "network_changed"
-NETWORK_ETHERNET_CLICKED = "network_ethernet_clicked"
 NETWORK_DBUS_TIMEOUT_MS = 3_000
 NETWORK_WIFI_CONNECT_TIMEOUT_MS = 15_000
 

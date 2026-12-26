@@ -190,30 +190,12 @@ Rectangle {
 
     Component {
         id: spinComp
-        SpinBox {
-            id: spin
+        ThemedSpinBox {
             from: definition.minimum != null ? Number(definition.minimum) : 0
             to: definition.maximum != null ? Number(definition.maximum) : 10000
             stepSize: definition.step != null ? Number(definition.step) : 1
             value: Number(root.value || 0)
             onValueModified: root.commit(definition.value_type === "int" ? Math.round(value) : value)
-            editable: true
-            contentItem: TextInput {
-                text: spin.textFromValue(spin.value, spin.locale)
-                color: Theme.c("text", "#f2f0ff")
-                selectionColor: Theme.c("accent", "#8b5cf6")
-                selectedTextColor: Theme.c("text", "#f2f0ff")
-                horizontalAlignment: Qt.AlignHCenter
-                readOnly: !spin.editable
-                validator: spin.validator
-                inputMethodHints: Qt.ImhFormattedNumbersOnly
-            }
-            background: Rectangle {
-                radius: Theme.r(10)
-                color: Theme.surface("surface")
-                border.width: 1
-                border.color: Theme.c("border", "#3a3358")
-            }
         }
     }
 
