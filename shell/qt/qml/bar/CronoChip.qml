@@ -19,6 +19,9 @@ Item {
     readonly property bool shown: !!crono && !crono.windowVisible && (timing || watching)
     readonly property int timerSec: timer ? timer.seconds : 0
     readonly property int watchSec: watch ? watch.seconds : 0
+    // Hidden with the bar it is not heard either.
+    readonly property bool onScreen: shown && !!bar && bar.visible && bar.onDuty !== false
+    onOnScreenChanged: if (crono) crono.setBarVisible(onScreen)
 
     visible: width > 0
     width: shown ? chip.width + 10 : 0

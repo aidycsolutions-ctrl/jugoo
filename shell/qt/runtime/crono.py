@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -18,7 +17,9 @@ from typing import Any, Callable
 
 from PyQt6.QtCore import QObject, QProcess, Qt, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
+from ... import config
 from ...identity import TITLE_QT_CRONO
+from ...runtime_paths import alarms_path
 
 MAX_SECONDS = 99 * 3600 + 59 * 60 + 59
 DEFAULT_SECONDS = 5 * 60
@@ -184,11 +185,6 @@ class Contador(QObject):
         self.changed.emit()
 
 
-def alarms_path() -> Path:
-    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    return Path(data) / "jugoo" / "alarmas.json"
-
-
 def _clock_text(hour: int, minute: int) -> str:
     return f"{hour:02d}:{minute:02d}"
 
@@ -227,7 +223,8 @@ class Alarmas(QObject):
         except (OSError, ValueError):
             return []
         items = []
-        for raw in data.get("alarmas", []) if isinstance(data, dict) else []:
+        saved = data.get("alarmas") if isinstance(data, dict) else None
+        for raw in saved if isinstance(saved, list) else []:
             try:
                 hour, minute = int(raw["hora"]), int(raw["minuto"])
             except (KeyError, TypeError, ValueError):
@@ -407,6 +404,7 @@ class CronoApi(QObject):
         self._on_alarm = on_alarm
         self._mode = "timer"
         self._window_visible = False
+        self._bar_visible = False
         self._rounds = 0
         self._ringing_for = ""  # "timer", or the time of the alarm that rings
         self._counters = {"timer": Contador(down=True, now=now, parent=self),
@@ -471,6 +469,11 @@ class CronoApi(QObject):
         if not visible:
             self.stopAlarm()
 
+    @pyqtSlot(bool)
+    def setBarVisible(self, visible: bool) -> None:
+        """The chip beside the cat is on screen: not behind a fullscreen window."""
+        self._bar_visible = visible
+
     @pyqtSlot()
     def takeFocus(self) -> None:
         self._focus()
@@ -480,9 +483,19 @@ class CronoApi(QObject):
         self._sounds.detent()
 
     def _tick(self, mode: str) -> None:
-        # Only the clock on screen is heard: closed, it counts in silence.
-        if self._window_visible and mode == self._mode:
+        if mode == self._heard():
             self._sounds.click(self._counters[mode].seconds)
+
+    def _heard(self) -> str:
+        """The clock whose seconds are heard: the one on screen. In the bar there
+        may be two, and their clicks would not fall together: only one sounds."""
+        if self._window_visible:
+            return self._mode
+        if self._bar_visible and config.CRONO_BAR_CLICKS:
+            for mode in (self._mode, *self._counters):
+                if mode in self._counters and self._counters[mode].running:
+                    return mode
+        return ""
 
     def _start_ringing(self, mode: str, what: str) -> None:
         self.mode = mode

@@ -432,6 +432,7 @@ class ShellApplication:
 
         dismiss_open_popups_if_pointer_outside()
         self.qt_center.dismiss_outside()
+        self.qt_center.crono.dismiss_outside()
         self.qt_bar.menu.dismiss_outside()
 
     def toggle_session(self) -> None:

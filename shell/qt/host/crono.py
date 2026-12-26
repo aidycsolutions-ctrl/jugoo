@@ -1,7 +1,8 @@
 """Timer/stopwatch/alarm window: where it opens, and the notice when time is up.
 
 It is a window of its own, like the floating notes: it takes no part in the
-panels' show/hide, so a click outside does not close it. The counting lives in
+panels' show/hide. While a clock counts, a click outside sends it to the bar;
+the window asks for that watch (``crono.watch``). The counting lives in
 the Qt process (``runtime/crono.py``).
 """
 from ..bridge.protocol import Message
@@ -19,6 +20,7 @@ def duration_text(seconds):
 class QtCronoWindow:
     def __init__(self, host, post):
         self.host, self.post = host, post
+        self.watching = False  # a click outside closes the window now
 
     def toggle(self, anchor):
         """Right click on the clock: open under it, or close."""
@@ -30,6 +32,32 @@ class QtCronoWindow:
         publish_absolute_spawn(title=qt_compositor_title(TITLE_QT_CRONO), x=box["x"], y=box["y"],
                                width=WIDTH, height=HEIGHT, no_anim=True)
         self.host._server.broadcast(Message(op="crono.toggle", payload={"x": box["x"], "y": box["y"]}))
+
+    def dismiss_outside(self):
+        """After every click: tell the window if it fell outside."""
+        if not self.watching:
+            return
+        from threading import Thread
+
+        def probe():
+            from ...identity import TITLE_QT_CRONO, qt_compositor_title
+            from ...ui.disintegrate_hide import _client_global_rect
+            from ...window_identity import hyprland_cursor_position
+            point = hyprland_cursor_position()
+            window = _client_global_rect(qt_compositor_title(TITLE_QT_CRONO))
+            # The clock of the bar opens and closes it by itself.
+            areas = [window, self.host._bar_button("clock")]
+            if point is None or window is None or any(
+                    x <= point[0] < x + w and y <= point[1] < y + h for x, y, w, h in filter(None, areas)):
+                return
+
+            def finish():
+                if self.watching:
+                    self.host._server.broadcast(Message(op="crono.outside", payload={}))
+                return False
+            self.host._dispatch_main(finish)
+
+        Thread(target=probe, name="qt-crono-outside", daemon=True).start()
 
     def handle(self, payload):
         if "alarm" in payload:

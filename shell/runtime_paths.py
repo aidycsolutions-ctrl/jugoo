@@ -68,6 +68,11 @@ def briefing_path() -> Path:
     return xdg_data_dir() / "briefing.json"
 
 
+def alarms_path() -> Path:
+    """Alarms of the timer window."""
+    return xdg_data_dir() / "alarmas.json"
+
+
 def ai_chat_path() -> Path:
     """Rolling conversation memory for the under-bar AI ask prompt."""
     return xdg_data_dir() / "ai_chat.json"

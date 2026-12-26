@@ -10,7 +10,7 @@ import "crono"
 
 // Timer, stopwatch and alarms, opened with a right click on the clock. An
 // ordinary window (pinned by its Hyprland rule): its ✕, Esc or another right
-// click close it, and so does a click outside while a clock counts: then the
+// click close it, and so does a click outside while a clock counts: the
 // time goes on beside the cat (bar/CronoChip.qml). The counting is in
 // runtime/crono.py and goes on while it is closed.
 Window {
@@ -32,8 +32,11 @@ Window {
     readonly property var alarms: CronoApi.alarms
     readonly property string ringingAlarm: CronoApi.ringingAlarm
     readonly property bool counting: CronoApi.timer.running || CronoApi.stopwatch.running
-    // It had the keyboard since it opened: losing it now is a click outside.
-    property bool hadFocus: false
+    // A click outside sends a counting clock beside the cat. Stopped, or while
+    // something rings or the time is being typed, it stays. Hyprland tells the
+    // host about the click: the keyboard follows the mouse, so losing it says nothing.
+    readonly property bool leaves: visible && !emergence.leaving && counting && !ringing && !typing.running
+    onLeavesChanged: CenterApi.watchCronoOutside(leaves)
     readonly property int seconds: clock ? clock.seconds : 0
     readonly property bool running: !!clock && clock.running
     readonly property bool ringing: CronoApi.ringing
@@ -65,14 +68,7 @@ Window {
             else CronoApi.takeFocus()
         }
     }
-    function dismiss() { endTyping(); hadFocus = false; activation.stop(); CronoApi.setWindowVisible(false); if (!visible || !emergence.leave()) visible = false }
-    onActiveChanged: {
-        if (active) { hadFocus = true; return }
-        // A click outside sends a counting clock beside the cat. Stopped, or
-        // while something rings or the time is being typed, it stays.
-        if (hadFocus && visible && !emergence.leaving && counting && !ringing && !typing.running)
-            dismiss()
-    }
+    function dismiss() { endTyping(); activation.stop(); CronoApi.setWindowVisible(false); if (!visible || !emergence.leave()) visible = false }
 
     function pick(index) { endTyping(); part = Math.max(0, Math.min(2, index)) }
     function type(digit) {
@@ -122,6 +118,7 @@ Window {
             if (bar) emergence.open(x - bar.geometry.x, y - bar.geometry.y, win.width)
             win.present(true)
         }
+        function onCronoOutside() { if (win.leaves) win.dismiss() }
     }
     Connections {
         target: CronoApi
@@ -199,7 +196,7 @@ Window {
                         focusPolicy: Qt.NoFocus
                         hoverEnabled: true
                         implicitHeight: 30
-                        leftPadding: 9; rightPadding: 9
+                        leftPadding: 7; rightPadding: 7
                         onClicked: { win.endTyping(); CronoApi.mode = modelData.mode }
                         contentItem: Text {
                             text: tab.modelData.name
@@ -332,7 +329,6 @@ Window {
                     color: Theme.c("accent"); font.pixelSize: 15; font.weight: Font.DemiBold
                 }
             }
-
 
             // ── alarms: the time on two wheels, and the list ──
             Item {

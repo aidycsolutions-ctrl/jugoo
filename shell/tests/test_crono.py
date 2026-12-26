@@ -116,7 +116,7 @@ def test_solo_suena_el_que_se_ve_y_la_alarma_se_corta(crono, reloj):
     timer.setPart(2, 3)
     timer.toggle()
     _pasar(timer, reloj, 1)
-    crono._sounds.click.assert_not_called()  # cerrada: en silencio
+    crono._sounds.click.assert_not_called()  # ni ventana ni barra: en silencio
     crono.setWindowVisible(True)
     _pasar(timer, reloj, 1)
     crono._sounds.click.assert_called_once_with(1)

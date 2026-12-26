@@ -88,6 +88,8 @@ KNOWN_OPS = frozenset(
         "weather.changed",
         "crono.toggle",
         "crono.finished",
+        "crono.watch",
+        "crono.outside",
         "bar.state",
         "bar.live",
         "bar.snapshot",
@@ -292,6 +294,10 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
     if op == "weather.action":
         if type(payload.get("session")) is not int or payload.get("kind") not in {"settings"}:
             raise BridgeError("invalid weather action")
+        return
+    if op == "crono.watch":
+        if type(payload.get("on")) is not bool:
+            raise BridgeError("invalid crono watch")
         return
     if op == "crono.finished":
         if "alarm" in payload:

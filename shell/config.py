@@ -73,6 +73,8 @@ KEYBOARD_CAT_DANCE_ENABLED = True
 KEYBOARD_CAT_WALK_ENABLED = True
 KEYBOARD_CAT_WALK_MINUTES = 5
 KEYBOARD_CAT_WALK_MINUTES_MAX = 10
+# A timer or stopwatch that goes on in the bar keeps its click every second.
+CRONO_BAR_CLICKS = True
 # Laptop battery icon + percent in the bar (auto-hidden when there is no battery).
 BATTERY_INDICATOR_ENABLED = True
 # Important notifications at 20 % and 10 % (never on machines without a battery).

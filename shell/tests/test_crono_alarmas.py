@@ -163,6 +163,8 @@ def test_archivo_roto_o_raro_no_rompe_nada(archivo, muro):
     archivo.parent.mkdir(parents=True)
     archivo.write_text("{roto", encoding="utf-8")
     assert Alarmas(path=archivo, wall=muro).items == []
+    archivo.write_text('{"alarmas": null}', encoding="utf-8")
+    assert Alarmas(path=archivo, wall=muro).items == []
     archivo.write_text(json.dumps({"alarmas": [
         {"id": "b", "hora": 9, "minuto": 5, "activa": False, "repetir": True},
         {"id": "a", "hora": 6, "minuto": 0},
@@ -225,21 +227,65 @@ def test_qml_la_alarma_abre_la_ventana_y_se_pospone(ventana, muro):
 
 def test_qml_un_clic_fuera_manda_al_gato_lo_que_cuenta(ventana):
     win, crono = ventana.win, ventana.crono
+    vigila = []
+    ventana.api._safe_request = lambda op, datos: vigila.append((op, datos["on"])) or {}
+    fuera = lambda: ventana.api._handle_push(Message(op="crono.outside", payload={}))
+    fuera()  # parado, un clic fuera no la cierra (como siempre)
+    assert win.isVisible() and not vigila
+    crono.stopwatch.toggle()
+    assert vigila == [("crono.watch", True)]
+    # Sacar el ratón se lleva el teclado a otra ventana: eso no es un clic.
     otra = QWindow()
     otra.resize(100, 100)
-    # Parado, un clic fuera no la cierra (como siempre).
     otra.show()
     otra.requestActivate()
     assert esperar(lambda: not win.isActive())
     QTest.qWait(50)
     assert win.isVisible()
-    win.requestActivate()
-    assert esperar(lambda: win.isActive())
-    crono.stopwatch.toggle()
-    otra.requestActivate()
+    fuera()
     assert esperar(lambda: not win.isVisible())
-    assert not crono.windowVisible and crono.stopwatch.running
+    assert not crono.windowVisible and crono.stopwatch.running and vigila[-1] == ("crono.watch", False)
     otra.destroy()
+
+
+@pytest.mark.parametrize("punto, cierra", [((150, 200), False), ((900, 500), True), ((910, 20), False), (None, False)])
+def test_host_solo_un_clic_fuera_de_la_ventana_y_de_la_hora(monkeypatch, punto, cierra):
+    monkeypatch.setattr("threading.Thread", lambda **k: SimpleNamespace(start=k["target"]))
+    cursor = Mock(return_value=punto)
+    monkeypatch.setattr("shell.window_identity.hyprland_cursor_position", cursor)
+    monkeypatch.setattr("shell.ui.disintegrate_hide._client_global_rect", lambda titulo: (100, 60, 320, 424))
+    server = Mock()
+    crono = QtCronoWindow(SimpleNamespace(_server=server, _dispatch_main=lambda f: f(),
+                                          _bar_button=lambda vista: (900, 5, 95, 40)), Mock())
+    crono.dismiss_outside()
+    cursor.assert_not_called()  # sin nada que cerrar, un clic no cuesta nada
+    crono.watching = True
+    crono.dismiss_outside()
+    assert [c.args[0].op for c in server.broadcast.call_args_list] == (["crono.outside"] if cierra else [])
+
+
+def test_en_la_barra_se_oye_un_solo_reloj_y_escondida_calla(crono, reloj, monkeypatch):
+    monkeypatch.setattr("shell.config.CRONO_BAR_CLICKS", True)
+    clics = crono._sounds.click
+    crono.timer.toggle()
+    crono.stopwatch.toggle()
+    crono.setBarVisible(True)
+    _pasar(crono.stopwatch, reloj, 1)
+    clics.assert_not_called()  # cuentan los dos: se oye el de la pestaña abierta
+    _pasar(crono.timer, reloj, 1)
+    assert clics.call_count == 1
+    crono.timer.toggle()
+    _pasar(crono.stopwatch, reloj, 2)
+    assert clics.call_count == 3
+    crono.mode = "alarm"
+    _pasar(crono.stopwatch, reloj, 1)
+    assert clics.call_count == 4
+    crono.setBarVisible(False)
+    _pasar(crono.stopwatch, reloj, 1)
+    crono.setBarVisible(True)
+    monkeypatch.setattr("shell.config.CRONO_BAR_CLICKS", False)
+    _pasar(crono.stopwatch, reloj, 1)
+    assert clics.call_count == 4
 
 
 # ── el chip junto al gato ──
@@ -255,6 +301,8 @@ Item {
         id: fakeBar
         function send(kind, target, button, rect, extra) { parent.sent = parent.sent.concat([target]) }
         function itemRect(item) { return [1, 2, 3, 4] }
+        objectName: "bar"
+        property bool onDuty: true
     }
     CronoChip { id: chip; objectName: "chip"; bar: fakeBar }
 }
@@ -288,7 +336,11 @@ def test_chip_solo_mientras_cuenta_con_la_ventana_cerrada(chip, crono, reloj):
     pieza = chip.pieza
     assert not pieza.property("shown")
     crono.stopwatch.toggle()
-    assert pieza.property("shown")
+    assert pieza.property("shown") and crono._bar_visible
+    barra = chip.raiz.findChild(QObject, "bar")
+    barra.setProperty("onDuty", False)  # escondida tras una ventana a pantalla completa
+    assert not crono._bar_visible
+    barra.setProperty("onDuty", True)
     _pasar(crono.stopwatch, reloj, 65)
     assert _texto(pieza, "bar-crono-stopwatch") == "01:05"
     crono.timer.setPart(1, 2)
@@ -297,7 +349,7 @@ def test_chip_solo_mientras_cuenta_con_la_ventana_cerrada(chip, crono, reloj):
     _pasar(crono.timer, reloj, 1)
     assert _texto(pieza, "bar-crono-timer") == "01:59"
     crono.setWindowVisible(True)
-    assert not pieza.property("shown")
+    assert not pieza.property("shown") and not crono._bar_visible
     crono.setWindowVisible(False)
     crono.stopwatch.toggle()
     crono.timer.toggle()

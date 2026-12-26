@@ -60,6 +60,7 @@ class CenterApi(QObject):
     # Right click on the clock: open or close the timer/stopwatch window.
     cronoToggled = pyqtSignal(int, int)
     cronoChanged = pyqtSignal()
+    cronoOutside = pyqtSignal()  # a click outside its window, while it is watched
     stageFall = pyqtSignal(str, int, int)
     spaceChanged = pyqtSignal(str, str, bool)  # name, monitor, open (runtime/espacios.py)
     # SpaceWindow.qml: it draws those changes; it is all dark, Hyprland can change now.
@@ -303,6 +304,10 @@ class CenterApi(QObject):
     @pyqtProperty(QObject, notify=cronoChanged)
     def crono(self) -> QObject | None:
         return self._crono
+
+    @pyqtSlot(bool)
+    def watchCronoOutside(self, on: bool) -> None:
+        self._safe_request("crono.watch", {"on": on})
 
     def set_crono(self, crono: QObject | None) -> None:
         self._crono = crono
@@ -1530,6 +1535,9 @@ class CenterApi(QObject):
             return
         if op == "stage.fall":
             self.stageFall.emit(str(payload.get("target", "")), int(payload.get("x", 0)), int(payload.get("y", 0)))
+            return
+        if op == "crono.outside":
+            self.cronoOutside.emit()
             return
         if op == "crono.toggle":
             self.cronoToggled.emit(int(payload.get("x", 0)), int(payload.get("y", 0)))
