@@ -230,13 +230,15 @@ hl.layer_rule({
 -- The other workspaces keep the animations of config/animations.lua, which leaves
 -- them in SPECIAL_WORKSPACE_IN, SPECIAL_WORKSPACE_OUT, FADE_SWITCH and WORKSPACES.
 -- An older Hyprland without these events only loses the delays.
+-- AidyCOS: 0.55 shows a config error for an unknown event even inside a pcall, so
+-- there "workspace.special_active" is not asked for.
 
 -- Scratch: the cat of the bar rips the screen open to it. It fades behind the
 -- rips instead of coming down, and not before they are open.
 pcall(hl.workspace_rule, { workspace = "special:scratch", animation = "fade" })
 if SPECIAL_WORKSPACE_IN then
     hl.curve("jugooClaw", { type = "bezier", points = { { 0.9, 0 }, { 0.95, 0.35 } } })
-    pcall(hl.on, "workspace.special_active", function(workspace)
+    pcall(hl.version():find("^0%.55") and function() end or hl.on, "workspace.special_active", function(workspace)
         if workspace and workspace.name == "special:scratch" and JUGOO_SPACES then
             hl.animation({ leaf = "specialWorkspaceIn", enabled = true, speed = 2.6, bezier = "jugooClaw", style = "fade" })
         elseif not (workspace and workspace.name == "special:minimizados" and JUGOO_SPACES) then
@@ -307,7 +309,7 @@ if SPECIAL_WORKSPACE_IN and SPECIAL_WORKSPACE_OUT and FADE_SWITCH then
         for _, window in ipairs(windows_there()) do kept[window.address] = true end
     end)
 
-    pcall(hl.on, "workspace.special_active", function(workspace, monitor)
+    pcall(hl.version():find("^0%.55") and function() end or hl.on, "workspace.special_active", function(workspace, monitor)
         if not monitor then return end
         local before = open_on[monitor.name]
         local now = workspace ~= nil and workspace.name == minimized
