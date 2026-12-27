@@ -5,12 +5,14 @@
 Sus cuadros son imágenes, no dibujos de ``gatolib``. ``transformar`` recorta los que ya
 hay: el cuerpo se pliega dentro del casco y sale estirado, andando. Se ejecuta una sola
 vez: con 4 cuadros en ``caminar`` (el bucle), los corre al 4-7 y pone delante los 3.
+``alternar`` va después, también una sola vez: en esos 4 adelanta siempre la misma pierna,
+así que deja tres (la levanta, apoya el talón, planta el pie) y añade los tres reflejados.
 ``zarpa`` dibuja su brazo para ``qml/stage/Claw.qml``.
 """
 import sys
 from pathlib import Path
-from PyQt6.QtCore import QRect, Qt
-from PyQt6.QtGui import QImage, QPainter
+from PyQt6.QtCore import QRect, QRectF, Qt
+from PyQt6.QtGui import QImage, QPainter, QPainterPath
 
 CUELLO, TOBILLO, LADO = 65, 104, 128      # dónde acaba el casco y dónde empiezan las botas
 
@@ -39,6 +41,34 @@ def transformar(raiz):
         im.save(str(raiz / f"caminar/{n}.png"))
 
 
+# cuadro -> centro del cuerpo, y centro y radios del letrero del pecho
+PASOS = {4: (64, 70, 78, 9, 7), 5: (64, 71, 78, 8, 7), 7: (65, 68, 78, 9, 7)}
+BARBILLA = 67
+
+
+def paso(im, eje, x, y, rx, ry, espejo, baja):
+    """El cuadro centrado en su cuerpo; en ``espejo``, con la otra pierna. La cara y el letrero nunca se reflejan."""
+    out = QImage(LADO, LADO, QImage.Format.Format_ARGB32); out.fill(Qt.GlobalColor.transparent)
+    p = QPainter(out); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    abajo = QRect(0, BARBILLA, LADO, LADO - BARBILLA)
+    if espejo:
+        p.save(); p.translate(128, 0); p.scale(-1, 1); p.drawImage(QRect(eje - 64, BARBILLA, LADO, LADO - BARBILLA).translated(2 * (64 - eje), 0), im, abajo); p.restore()
+        cx = 128 - (x + 64 - eje); ovalo = QPainterPath(); ovalo.addEllipse(QRectF(cx - rx, y - ry, 2 * rx, 2 * ry))
+        p.save(); p.setClipPath(ovalo); p.drawImage(cx - x, 0, im); p.restore()
+    else: p.drawImage(QRect(64 - eje, BARBILLA, LADO, LADO - BARBILLA), im, abajo)
+    p.drawImage(QRect(64 - eje, baja, LADO, BARBILLA), im, QRect(0, 0, LADO, BARBILLA)); p.end()
+    return out
+
+
+def alternar(raiz):
+    if len(list((raiz / "caminar").glob("*.png"))) != 7: sys.exit("caminar no tiene los 7 cuadros de transformar")
+    ims = {n: QImage(str(raiz / f"caminar/{n}.png")) for n in PASOS}
+    n = 4
+    for espejo in (False, True):
+        for (cual, medidas), baja in zip(PASOS.items(), (0, 1, 0)):
+            paso(ims[cual], *medidas, espejo, baja).save(str(raiz / f"caminar/{n}.png")); n += 1
+
+
 def zarpa(raiz):
     crema, menta, coral, linea = "#E9D9C3", "#8DBB9B", "#E8785A", "#3A4A44"
     dedos = "".join(
@@ -56,4 +86,4 @@ def zarpa(raiz):
 
 
 if __name__ == "__main__":
-    raiz = Path(sys.argv[1]); transformar(raiz); zarpa(raiz)
+    raiz = Path(sys.argv[1]); transformar(raiz); alternar(raiz); zarpa(raiz)
