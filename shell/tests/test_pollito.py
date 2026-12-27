@@ -7,8 +7,8 @@ def test_the_chick_has_every_state_with_numbered_frames() -> None:
     pollito = cargar_gato(cat_dir("pollito"))
     for estado in ESTADOS:
         cuadros = pollito.estados[estado]
-        assert [c.name for c in cuadros] == [f"{i}.png" for i in range(1, len(cuadros) + 1)], estado
-    assert len(pollito.estados["teclear"]) > 2  # una animación, no dos patas
+        assert [int(c.stem) for c in cuadros] == list(range(1, len(cuadros) + 1)), estado
+    assert pollito.patas and pollito.recorre < 1  # sus alas: suben poco, o se despegan del cuerpo
     assert pollito.suelo == 1  # teclear no baja del borde de la barra
 
 

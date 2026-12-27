@@ -4,23 +4,25 @@
 
 ``polloyurle1.mp4`` (H) es el huevo que se abre, ``pollo3.mp4`` (N) el pollito aleteando
 en el cascarón y ``pollo2.mp4`` (F) el pollito que sale del nido, corre y salta; nueve cuadros cada
-uno. Se quita el fondo, se alinean por el nido y se guardan como PNG de 128 px.
+uno. Se quita el fondo, se alinean por el nido y se guardan como PNG de 180 px de ancho (360 unidades, como los
+demás gatos). ``idle/1`` y las capas de ``patas/`` son SVG con el PNG dentro.
 Necesita ffmpeg, Pillow y numpy.
 """
-import math, subprocess, sys, tempfile
+import base64, io, json, math, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 VIDEOS = {'H': 'polloyurle1.mp4', 'N': 'pollo3.mp4', 'F': 'pollo2.mp4'}
-LADO, SALIDA = 400, 128
+LADO, SALIDA = 505, 180                  # ancho del lienzo en píxeles del vídeo, y del PNG
+ALTO, REPOSO, BAJO = 280, 268, 92        # en unidades de 360: los cuadros, idle/1 y teclear, y lo que las capas tienen bajo la barra
 # vídeo -> escala, x del centro y altura del suelo en el original: el nido queda siempre en el mismo sitio
 SITIO = {'H': (1, 211, 377), 'N': (.97, 208, 398), 'F': (.92, 212, 379)}
 # Cada cuadro: vídeo, número y, si hace falta, «s» suelto (sin nido, césped ni marcas) y «e» en espejo.
 # «P» es un paso pintado: el cuerpo de F4 con patas nuevas.
 ESTADOS = {
     'idle': 'N1 N2 N5 N2',
-    'teclear': 'N6 N1 N3 N9',
+    'teclear': 'N8 N1 N2 N9',
     'saludar': 'H1 H2 H3 H4 H5 H6 H7 H8 H9',          # nace
     'despedir': 'H8 H9 H7 H6 H5 H4 H1',               # se encierra otra vez en el huevo, y ahí se queda
     'pensar': 'H4 H5 H6 H7 H6 H5',                    # se asoma y se esconde, sin final
@@ -36,6 +38,11 @@ PASO = ((56, 0, 24), (4, 0, 0), (-50, 17, -34), (-62, 40, -62), (-4, 38, -22), (
 SUBE = (0, 9, 4)                         # el cuerpo: más alto al pasar una pata junto a la otra
 CADERAS = ((204, 270), (226, 270))       # la de cerca y la de lejos, en F4
 PISA = 365                               # suelo del paso: patas algo más largas que en el vídeo, para que se vean
+
+# Las alas en N1, izquierda y derecha: su contorno, hasta dónde se meten en el cuerpo (del mismo naranja, para que
+# al moverse no se vea el corte), el hombro y cuánto giran al levantarse.
+ALAS = (([(66, 92), (128, 96), (142, 112), (149, 132), (147, 160), (142, 176), (66, 182)], 26, (152, 158), -40),
+        ([(319, 143), (362, 126), (384, 168), (376, 224), (326, 216), (318, 198)], -14, (312, 176), 52))
 
 
 def zonas(m):
@@ -64,6 +71,7 @@ def recorta(im):
     # solo el borde es translúcido: por dentro la acuarela clara sigue opaca
     borde = np.asarray(Image.fromarray(blanco).convert('L').filter(ImageFilter.MaxFilter(7))) > 0
     alfa = np.where(borde, np.clip((falta-.05)/.45, 0, 1), 1.0); alfa[blanco] = 0
+    alfa[:, :4] = alfa[:, -4:] = 0                          # el vídeo trae una raya tenue en el canto
     color = np.clip((a-fondo*(1-alfa[..., None]))/np.maximum(alfa[..., None], .05), 0, 255)
     return np.dstack([color, alfa*255])
 
@@ -114,7 +122,17 @@ def paso(video, n):
     return np.asarray(im).astype(float)
 
 
-def cuadro(videos, clave):
+def lienzo(a, escala, cx, suelo, alto=ALTO, bajo=0):
+    """``a`` al tamaño de salida, con ``suelo`` a ``bajo`` unidades del borde de abajo."""
+    u = LADO/360; ancho, largo = LADO, round((alto+bajo)*u)
+    im = Image.fromarray(a.round().astype('uint8'), 'RGBA')
+    # premultiplicado al reducir: sin halo del color de fondo
+    im = im.convert('RGBa').transform((ancho, largo), Image.Transform.AFFINE,
+        (1/escala, 0, cx-ancho/2/escala, 0, 1/escala, suelo-alto*u/escala), Image.Resampling.BICUBIC)
+    return im.resize((SALIDA, (alto+bajo)*SALIDA//360), Image.Resampling.LANCZOS).convert('RGBA')
+
+
+def cuadro(videos, clave, alto=ALTO):
     v, n, como = clave[0], int(clave[1]), clave[2:]
     escala, cx, suelo = SITIO['F' if v == 'P' else v]
     a = paso(videos['F'], n) if v == 'P' else recorta(videos[v][n-1])
@@ -122,12 +140,42 @@ def cuadro(videos, clave):
     if 's' in como:                       # al bailar, de cada cuadro interesa el pollito: centrado y con su salto
         a = suelta(a); escala = 1.1
         xs = np.where(a[..., 3].max(0) > 60)[0]; cx = (xs[0]+xs[-1])/2; suelo = {2: 353, 3: 348}[n]
-    im = Image.fromarray(a.round().astype('uint8'), 'RGBA')
-    # premultiplicado al reducir: sin halo del color de fondo
-    im = im.convert('RGBa').transform((LADO, LADO), Image.Transform.AFFINE,
-        (1/escala, 0, cx-LADO/2/escala, 0, 1/escala, suelo-LADO/escala), Image.Resampling.BICUBIC)
-    im = im.resize((SALIDA, SALIDA), Image.Resampling.LANCZOS).convert('RGBA')
+    im = lienzo(a, escala, cx, suelo, alto)
     return im.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if 'e' in como else im
+
+
+def svg(im, ruta):
+    b = io.BytesIO(); im.save(b, 'PNG', optimize=True); w, h = 360, im.height*360//SALIDA
+    ruta.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{w}" height="{h}" viewBox="0 0 {w} {h}">'
+                    f'<image width="{w}" height="{h}" xlink:href="data:image/png;base64,{base64.b64encode(b.getvalue()).decode()}"/></svg>\n')
+
+
+def mascara(forma, puntos, suave=1.2):
+    m = Image.new('L', (forma[1], forma[0])); ImageDraw.Draw(m).polygon(puntos, 255)
+    return np.asarray(m.filter(ImageFilter.GaussianBlur(suave))).astype(float)/255
+
+
+def patas(video, carpeta):
+    """Las capas de ``qml/bar/CatPaws.qml``: el cuerpo de N1 y sus alas, que hacen de patas. En el suelo están
+    como en reposo; levantadas, giradas desde el hombro."""
+    carpeta.mkdir(parents=True, exist_ok=True)
+    a = recorta(video[0]); guarda = lambda capa, nombre: svg(lienzo(capa, *SITIO['N'], REPOSO, BAJO), carpeta/f'{nombre}.svg')
+    cuerpo = a.copy()
+    for (puntos, dentro, hombro, giro), lado in zip(ALAS, ('izquierda', 'derecha')):
+        fuera = mascara(a.shape, puntos)
+        cuerpo[..., 3] *= 1-fuera
+        raiz = [(x+dentro, y) if abs(x-hombro[0]) < 16 else (x, y) for x, y in puntos]
+        ala = a.copy(); ala[..., 3] *= np.maximum(fuera, mascara(a.shape, raiz, 2.5))
+        guarda(ala, lado)
+        alta = Image.fromarray(ala.round().astype('uint8'), 'RGBA').convert('RGBa').rotate(giro, Image.Resampling.BICUBIC, center=hombro)
+        guarda(np.asarray(alta.convert('RGBA')).astype(float), 'palma-'+lado)
+    guarda(cuerpo, 'cuerpo')
+    # escribiendo con ritmo: la cara feliz de N5, que está 31 px más arriba
+    feliz = np.roll(recorta(video[4]), 31, 0); m = mascara(a.shape, [(188, 114), (289, 114), (289, 194), (188, 194)], 3)[..., None]
+    cuerpo[..., :3] = cuerpo[..., :3]*(1-m)+feliz[..., :3]*m
+    guarda(cuerpo, 'frenesi')
+    # las alas suben menos que una pata y el nido se ladea poco: si no, se despegan
+    (carpeta/'ajustes.json').write_text(json.dumps({'inclina': 1.5, 'recorre': .15})+'\n')
 
 
 def zarpa(carpeta):
@@ -150,13 +198,13 @@ def principal(origen, carpeta):
         for v, nombre in VIDEOS.items():
             subprocess.run(['ffmpeg', '-v', 'error', '-i', str(origen/nombre), '-fps_mode', 'passthrough', f'{tmp}/{v}%d.png'], check=True)
             videos[v] = [Image.open(f'{tmp}/{v}{i}.png').copy() for i in range(1, 10)]
-    hechos = {}
     for estado, claves in ESTADOS.items():
         (carpeta/estado).mkdir(parents=True, exist_ok=True)
-        for viejo in (carpeta/estado).glob('*.png'): viejo.unlink()
+        for viejo in (carpeta/estado).glob('*.*'): viejo.unlink()
         for i, clave in enumerate(claves.split(), 1):
-            if clave not in hechos: hechos[clave] = cuadro(videos, clave)
-            hechos[clave].save(carpeta/estado/f'{i}.png', optimize=True)
+            if (estado, i) == ('idle', 1): svg(cuadro(videos, clave, REPOSO), carpeta/'idle/1.svg'); continue
+            cuadro(videos, clave, REPOSO if estado == 'teclear' else ALTO).save(carpeta/estado/f'{i}.png', optimize=True)
+    patas(videos['N'], carpeta/'patas')
     zarpa(carpeta)
 
 
