@@ -19,4 +19,4 @@ def test_aidycai_counts_as_a_local_model() -> None:
 def test_the_robot_walks_with_both_legs() -> None:
     """The second half of the loop is the other stride, not the same leg again."""
     paso = cargar_gato(cat_dir("robot")).estados["caminar"][3:]
-    assert len(paso) == 6 and len({c.read_bytes() for c in paso}) == 6
+    assert len(paso) == 8 and len({c.read_bytes() for c in paso}) == 8
