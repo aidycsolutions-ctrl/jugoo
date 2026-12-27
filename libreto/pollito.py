@@ -3,21 +3,21 @@
     python3 libreto/pollito.py <carpeta con los vídeos> shell/assets/cat/keyboard/pollito
 
 ``polloyurle1.mp4`` (H) es el huevo que se abre, ``pollo3.mp4`` (N) el pollito aleteando
-en el cascarón y ``pollo2.mp4`` (F) el pollito que sale, corre y vuela; nueve cuadros cada
+en el cascarón y ``pollo2.mp4`` (F) el pollito que sale del nido, corre y salta; nueve cuadros cada
 uno. Se quita el fondo, se alinean por el nido y se guardan como PNG de 128 px.
 Necesita ffmpeg, Pillow y numpy.
 """
-import subprocess, sys, tempfile
+import math, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 VIDEOS = {'H': 'polloyurle1.mp4', 'N': 'pollo3.mp4', 'F': 'pollo2.mp4'}
 LADO, SALIDA = 400, 128
 # vídeo -> escala, x del centro y altura del suelo en el original: el nido queda siempre en el mismo sitio
 SITIO = {'H': (1, 211, 377), 'N': (.97, 208, 398), 'F': (.92, 212, 379)}
-CORRE = 335                              # suelo de los cuadros sin nido de F: la planta de las patas
 # Cada cuadro: vídeo, número y, si hace falta, «s» suelto (sin nido, césped ni marcas) y «e» en espejo.
+# «P» es un paso pintado: el cuerpo de F4 con patas nuevas.
 ESTADOS = {
     'idle': 'N1 N2 N5 N2',
     'teclear': 'N6 N1 N3 N9',
@@ -25,10 +25,17 @@ ESTADOS = {
     'despedir': 'H8 H9 H7 H6 H5 H4 H1',               # se encierra otra vez en el huevo, y ahí se queda
     'pensar': 'H4 H5 H6 H7 H6 H5',                    # se asoma y se esconde, sin final
     'caricia': 'N3 N4 N5 N4',
-    # los 3 primeros salen del nido (al parar se ven al revés); el resto es el bucle: corre, despega y aterriza
-    'caminar': 'F1 F2 F3 F4c F5c F6c F4c F5c F6c F7c F8c F9c F8c F7c',
+    # los 3 primeros salen del nido (al parar se ven al revés); el resto es el bucle, ver PASO
+    'caminar': 'F1 F2 F3 P0 P1 P2 P3 P4 P5',
     'bailar': 'F3s F2s F3se F2se',                    # par = golpe, arriba
 }
+
+# En los cuadros de correr del vídeo va siempre la misma pata delante. Aquí cada una recorre estas seis
+# posturas y la otra va tres por detrás: (avance, altura, giro del pie). 0-2 apoyada, hacia atrás; 3-5 en el aire.
+PASO = ((56, 0, 24), (4, 0, 0), (-50, 17, -34), (-62, 40, -62), (-4, 38, -22), (50, 20, 16))
+SUBE = (0, 9, 4)                         # el cuerpo: más alto al pasar una pata junto a la otra
+CADERAS = ((204, 270), (226, 270))       # la de cerca y la de lejos, en F4
+PISA = 365                               # suelo del paso: patas algo más largas que en el vídeo, para que se vean
 
 
 def zonas(m):
@@ -61,27 +68,59 @@ def recorta(im):
     return np.dstack([color, alfa*255])
 
 
-def suelta(a, marcas):
-    """Solo el pollito: fuera lo verde y lo azul. Con ``marcas`` quedan las rayas de velocidad."""
+def suelta(a):
+    """Solo el pollito: fuera lo verde, lo azul y, junto al suelo, lo que no sea naranja como las patas."""
     r, g, b, alfa = np.moveaxis(a, 2, 0)
-    verde = (g >= r*.98) & (g > b+12) & (r < 225)
-    azul = b > r+8
     alto = np.arange(a.shape[0])[:, None]
-    fuera = verde & (alto > 200) | (alto > 372)            # 372: raya de recorte del vídeo
-    # junto al suelo solo quedan las patas, que son naranjas; de paso se va el polvo, que en oscuro ensucia
-    fuera |= (alto > 300) & (r-g < 45) & ~azul | (alto > 240) & (a[..., :3].max(2)-a[..., :3].min(2) < 90) & ~azul
-    if not marcas: fuera |= azul & (alto > 200)
+    verde = (g >= r*.98) & (g > b+12) & (r < 225)
+    fuera = (verde | (b > r+8)) & (alto > 200) | (alto > 372)      # 372: raya de recorte del vídeo
+    fuera |= (alto > 300) & (r-g < 45) | (alto > 240) & (a[..., :3].max(2)-a[..., :3].min(2) < 90)
     a = a.copy(); a[fuera, 3] = 0
-    a[..., 3] *= grandes(a[..., 3] > 25, 60 if marcas else 3000)
+    a[..., 3] *= grandes(a[..., 3] > 25, 3000)
     return a
+
+
+def pata(lienzo, cadera, postura, lejos):
+    """Una pata con tres dedos: cada trazo, primero más ancho en oscuro y encima el naranja."""
+    k = 4; avance, altura, giro = postura; x, y = cadera
+    tx, ty = x+avance, PISA-15-altura                                       # talón
+    rx, ry = (x+tx)/2-9-altura*.25, (y+ty)/2+2                              # la rodilla de un pájaro dobla hacia atrás
+    pie = [(tx+l*math.cos(math.radians(giro+d)), ty-l*math.sin(math.radians(giro+d))) for d, l in ((30, 33), (-9, 31), (10, 39))]
+    trazos = [([(x, y), (rx, ry), (tx, ty)], 13)]+[([(tx, ty), p], 11) for p in pie]
+    borde, color, luz = (('#8F2F05', '#C4480A', '#CF5A16') if lejos else ('#C2470A', '#F2660F', '#FF8B33'))
+    d = ImageDraw.Draw(lienzo)
+    for tinta, mas in ((borde, 5), (color, 0), (luz, -8)):
+        for puntos, ancho in trazos:
+            w = (ancho+mas)*k; q = [(a*k, b*k) for a, b in puntos]
+            d.line(q, tinta, round(w), joint='curve')
+            for a, b in q: d.ellipse((a-w/2, b-w/2, a+w/2, b+w/2), tinta)
+
+
+def paso(video, n):
+    a = suelta(recorta(video[3])); alto, ancho = a.shape[:2]
+    y = np.arange(alto)[:, None]
+    a[(y > 272) & (a[..., 0]-a[..., 1] > 105) | (y > 287), 3] = 0          # sin sus patas
+    a[(y > 225) & (np.arange(ancho) < 150) & ((a[..., 3] < 200) | (a[..., 0] < 190)), 3] = 0     # resto de las rayas azules
+    a[..., 3] *= grandes(a[..., 3] > 25, 3000)
+    sube, ladeo = SUBE[n % 3], (2.5, 0, -1.5)[n % 3]*(1 if n < 3 else -1)
+    cuerpo = Image.fromarray(a.round().astype('uint8'), 'RGBA').convert('RGBa').rotate(
+        ladeo, Image.Resampling.BICUBIC, center=(215, 270), translate=(0, -sube)).convert('RGBA')
+    patas = Image.new('RGBA', (ancho*4, alto*4), (242, 102, 15, 0))
+    for lado in (1, 0):
+        x, cy = CADERAS[lado]
+        pata(patas, (x, cy-sube), PASO[(n+3*lado) % 6], lado)
+    im = patas.convert('RGBa').resize((ancho, alto), Image.Resampling.LANCZOS).convert('RGBA')
+    im.alpha_composite(cuerpo)
+    return np.asarray(im).astype(float)
 
 
 def cuadro(videos, clave):
     v, n, como = clave[0], int(clave[1]), clave[2:]
-    a = recorta(videos[v][n-1]); escala, cx, suelo = SITIO[v]
-    if como: a = suelta(a, 'c' in como); suelo = CORRE
+    escala, cx, suelo = SITIO['F' if v == 'P' else v]
+    a = paso(videos['F'], n) if v == 'P' else recorta(videos[v][n-1])
+    if v == 'P': suelo = PISA
     if 's' in como:                       # al bailar, de cada cuadro interesa el pollito: centrado y con su salto
-        escala = 1.1
+        a = suelta(a); escala = 1.1
         xs = np.where(a[..., 3].max(0) > 60)[0]; cx = (xs[0]+xs[-1])/2; suelo = {2: 353, 3: 348}[n]
     im = Image.fromarray(a.round().astype('uint8'), 'RGBA')
     # premultiplicado al reducir: sin halo del color de fondo
