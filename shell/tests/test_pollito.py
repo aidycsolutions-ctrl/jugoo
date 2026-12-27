@@ -1,4 +1,4 @@
-"""El pollito (solo de este fork): cuadros PNG sacados de vídeo con ``libreto/pollito.py``."""
+"""El pollito: cuadros PNG sacados de vídeo con ``libreto/pollito.py``."""
 from shell.servicios.teclado.gatos import ESTADOS, available_cats, cargar_gato, cat_dir, cat_label
 
 
