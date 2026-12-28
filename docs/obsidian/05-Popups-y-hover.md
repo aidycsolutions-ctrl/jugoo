@@ -74,9 +74,11 @@ Cada ventana de la barra se abre a su manera, según lo que es, y al cerrar hace
   - Minimizados no usa `acts`: `jugoo_windowrules.lua` manda el evento `custom>>jugoo-capsules,…` con cada ventana y sus sitios, y esconde las que llegan con la etiqueta `jugoo-capsule` hasta que su cápsula se abre (o 700 ms como mucho).
   - Sin juegos, `gaming.lua` vuelve a los 60 ms: antes de tenerlo todo tapado, la manada da la vuelta.
   - La pata de cada gato está en `assets/cat/keyboard/<gato>/zarpazo/1.svg` (`libreto/zarpazo.py`).
-- **Radial de apps (revólver)**: la app elegida está siempre a la derecha, frente al cañón. `turn` es lo que el tambor ha girado dentro del arma, `aim` adonde apunta el cañón y `entry` lo que queda del giro de entrada; `spin`, la suma, es lo que se ve y lo que descuenta `hitTest`.
+- **Radial de apps (revólver)**: la app elegida está siempre frente al cañón, que al abrir apunta a la derecha. `turn` es lo que el tambor ha girado dentro del arma, `aim` adonde apunta el cañón y `entry` lo que queda del giro de entrada; `spin`, la suma, es lo que se ve y lo que descuenta `hitTest`.
   - Al abrir da una vuelta entera con la curva de `spin.wav` (`entrance`): si se cambia ese sonido, hay que ajustar su duración y su curva. El menú responde mientras tanto.
-  - Flechas y rueda giran una recámara; `change.wav` suena cuando cada una encaja (`countChambers()`). Apuntar con el ratón solo enseña el nombre: si girara, la app se escaparía del puntero.
+  - Flechas y rueda giran una recámara; `change.wav` suena cuando cada una encaja (`countChambers()`).
+  - Con el ratón es al revés (`pivot()`): el tambor se queda quieto en la pantalla y el arma gira a su alrededor hasta la app señalada, con los mismos clics. `aim` avanza lo que `turn` retrocede, con la misma curva, así que `spin` no cambia y ninguna app se mueve bajo el puntero. Si se cambia de app a medio giro, sigue desde donde está.
+  - Para que no baile (`look()`, `under()`): la app elegida conserva 4 px de sus vecinas; al abrir, y tras una flecha o la rueda, el puntero no elige hasta moverse 6 px; mientras el tambor entra dando vueltas, espera a que pare; fuera del tambor o en el eje sigue elegida la última.
   - Al elegir (`choose()`), el arma gira hacia el cursor (`swing`, 70 ms como mucho con la duración normal del tema), se queda apuntando 34 ms y dispara. El culatazo (`kick`) espera a que la bala haya salido: antes, el cañón parecía no haber llegado. Si se pulsa otra app, ella casi no se mueve: es el cañón el que va. Con el cursor en el eje, dispara a la derecha. El disparo dura lo mismo que el cierre.
   - Sonidos: `assets/revolver/*.wav` (`spin` y `change` son del usuario; `shot` sale de `libreto/revolver.py`); los mezcla [`servicios/audio/revolver.py`](../../shell/servicios/audio/revolver.py) en un solo canal.
 - **Clic fuera**: el botón de la barra que abrió la ventana no cuenta como fuera (`QtCenterHost._bar_button`); si contara, el mismo clic la cerraría y la volvería a abrir.
@@ -101,6 +103,8 @@ Clic derecho en la hora la abre y la cierra (el izquierdo sigue siendo el calend
 ## Entrada de la barra
 
 Al aparecer (inicio de sesión o reinicio) la barra cae vacía y sus bloques llegan uno a uno. El orden y el estilo de cada bloque están en la lista `pieces` de [`BarWindow.qml`](../../shell/qt/qml/BarWindow.qml); los estilos (`hit`, `fromRight`, `fade`, `flip`, `drop`, `rise`, `fromLeft`, `stretch`, `roll`, `stamp`), en [`bar/Arrival.qml`](../../shell/qt/qml/bar/Arrival.qml). Un `Loader` la carga solo mientras dura. Con las animaciones apagadas, o detrás de una ventana a pantalla completa, la barra sale entera.
+
+El gato llega saludando. Al empezar, la barra avisa (`entrance`) y él espera, sin verse, en el primer cuadro del saludo (`Animador.preparar`); cuando le toca, `cat_arrives` lo pone en marcha. Si su saludo ya es una entrada (`Gato.cae` es falso) usa el estilo `appear` en vez de `drop`. Los dos avisos van con `CenterApi.barCue`, que no espera al host para no congelar la caída.
 
 ## Dónde localizar cada popup
 

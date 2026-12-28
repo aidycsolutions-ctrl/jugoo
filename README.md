@@ -188,6 +188,14 @@ Las tres opciones están en **Configuración → General → Energía**.
 Al cambiar el volumen o el brillo de la pantalla aparece abajo el mismo indicador. El brillo se detecta lo cambie quien lo cambie (teclas, `brightnessctl`…), sin tocar los atajos; en equipos sin luz de fondo regulable no aparece. Su duración está en **Configuración → Sonido y multimedia → Volumen**.
 
 
+### Capturas de pantalla
+
+- **SUPER+SHIFT+C** congela la pantalla para elegir una zona. Arrastra para dibujarla; después puedes moverla desde dentro, cambiarle el tamaño desde los bordes y esquinas, o dibujar otra fuera. Las flechas la mueven píxel a píxel y con Shift cambian su tamaño. **Ctrl+C** la copia, **Ctrl+S** la guarda y **Esc** sale. Con **Ctrl+C** antes de elegir nada se copia la pantalla entera, sin guardarla.
+- **SUPER+SHIFT+C + Espacio** (sin soltar la C) toma la pantalla completa al momento, sin congelar nada: la guarda y la copia.
+
+Se guardan en la carpeta `Capturas` dentro de tu carpeta de imágenes. También están como `jugoo action screenshot` y `jugoo action screenshot-full`.
+
+
 ### Buscador
 
 Además de aplicaciones, el buscador (MainMod+Espacio) entiende:
@@ -207,11 +215,11 @@ El bloque de la izquierda (ventana activa y música) solo se alarga mientras sue
 
 ### Actualizar el sistema
 
-Tres clics seguidos en la mascota de la barra abren una terminal que actualiza el sistema: usa tu función o alias `act` (fish, bash o zsh) si la tienes; si no, `yay -Syu`, `sudo pacman -Syu` o, en Debian, `sudo apt update && sudo apt upgrade`. El progreso se ve en el círculo de descargas, que ocupa su lugar mientras dura. Si ya hay una actualización abierta, tres clics te llevan a ella.
+Clic derecho en la mascota de la barra → «Actualizar» abre una terminal que actualiza el sistema: usa tu función o alias `act` (fish, bash o zsh) si la tienes; si no, `yay -Syu`, `sudo pacman -Syu` o, en Debian, `sudo apt update && sudo apt upgrade`. El progreso se ve en el círculo de descargas, que sale a su lado mientras dura. Si ya hay una actualización abierta, te lleva a ella.
 
 La mascota baila cuando suena música: Rustica, YouTube Music en cualquier espacio, o cualquier sonido en el espacio `Musica`. Se queda quieta con algo en pantalla completa. Se apaga en Configuración → Mascotas → «La mascota baila con la música».
 
-De vez en cuando sale a pasear y se queda en otro sitio de la barra: junto al lanzador, a un lado u otro de los espacios de trabajo o junto al sonido. Tres clics derechos seguidos la sacan a pasear en el momento, también con los paseos apagados, y la cuenta hasta el siguiente vuelve a empezar. Mientras camina no se la puede pulsar ni cambia por otra. Se apaga en Configuración → Mascotas → «La mascota pasea por la barra»; debajo, en «Minutos entre paseos», se elige el mínimo y el máximo, y cada espera es un tiempo al azar entre los dos.
+De vez en cuando sale a pasear y se queda en otro sitio de la barra: junto al lanzador, a un lado u otro de los espacios de trabajo o junto al sonido. Clic derecho → «Pasear» la saca a pasear en el momento, también con los paseos apagados, y la cuenta hasta el siguiente vuelve a empezar. Mientras camina no se la puede pulsar ni cambia por otra. Se apaga en Configuración → Mascotas → «La mascota pasea por la barra»; debajo, en «Minutos entre paseos», se elige el mínimo y el máximo, y cada espera es un tiempo al azar entre los dos.
 
 Al escribir, cada tecla mueve la pata de su mitad del teclado: baja al pulsar, se queda abajo mientras se mantiene y sube al soltar. Con ritmo suben más y le cambia la cara. A la barra solo le llega qué pata golpea, nunca qué tecla fue.
 

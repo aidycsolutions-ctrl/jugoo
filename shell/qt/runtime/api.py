@@ -72,6 +72,7 @@ class CenterApi(QObject):
     # CapsuleWindow.qml: the windows that are minimized or come back, and one that has arrived.
     capsulesMoved = pyqtSignal(str, str)  # monitor, JSON (Espacios.capsules)
     capsuleOpened = pyqtSignal(str)  # address
+    shotChanged = pyqtSignal(str)  # CapturaWindow.qml: qt/host/captura.py
     radialJsonChanged = pyqtSignal()
     notificationPopupHeightChanged = pyqtSignal()
     notificationsJsonChanged = pyqtSignal()
@@ -292,11 +293,15 @@ class CenterApi(QObject):
     def dockJson(self):
         return self._dock_json
 
-    @pyqtSlot(QObject, int, int, int)
-    def setInputRegion(self, window, top, width, height):
-        """Solo la franja izquierda de ``window`` recibe ratón; el resto lo deja pasar."""
+    @pyqtSlot(QObject, "QVariantList")
+    def setInputRegion(self, window, rects):
+        """Solo esos rectángulos de ``window`` reciben ratón; el resto lo deja pasar."""
         from PyQt6.QtGui import QRegion
-        window.setMask(QRegion(0, top, max(1, width), max(1, height)))
+        region = QRegion()
+        for rect in rects:
+            region += QRegion(rect.toAlignedRect())
+        # Una máscara vacía sería lo contrario: toda la ventana.
+        window.setMask(QRegion(0, 0, 1, 1) if region.isEmpty() else region)
 
     @pyqtProperty(str, notify=barLiveJsonChanged)
     def barLiveJson(self):
@@ -373,6 +378,17 @@ class CenterApi(QObject):
         except (ValueError, TypeError):
             return
         self._safe_request("bar.event", payload)
+
+    @pyqtSlot(str)
+    def barCue(self, kind):
+        """Something just happened in the bar's entrance. It never waits for the
+        host, busy starting up: the animation would freeze. If it gets lost, the
+        layout sent at the end makes up for it."""
+        if self._connected:
+            try:
+                self._client.notify("bar.event", {"kind": kind})
+            except OSError:
+                pass
 
     @pyqtSlot(str, int)
     def panelResize(self, view, height):
@@ -679,6 +695,13 @@ class CenterApi(QObject):
         state = json.loads(self._radial_json)
         self._safe_request("radial.event", {"session": state.get("session", 0),
                            "kind": kind, "id": app_id, "visible": visible})
+
+    @pyqtSlot(int, str, "QVariantList")
+    def shotEvent(self, session, kind, rect):
+        payload = {"session": session, "kind": kind}
+        if kind in {"copy", "save"}:
+            payload["rect"] = [int(value) for value in rect]
+        self._safe_request("shot.event", payload)
 
     @pyqtSlot(str)
     def radialSound(self, name):
@@ -1568,6 +1591,9 @@ class CenterApi(QObject):
         if op == "volume.osd":
             self._volume_osd_json = json.dumps(payload, ensure_ascii=False)
             self.volumeOsdJsonChanged.emit()
+            return
+        if op == "shot.state":
+            self.shotChanged.emit(json.dumps(payload))
             return
         if op == "radial.state":
             from .icons_provider import configure_icon_theme
