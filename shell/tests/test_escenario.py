@@ -615,17 +615,24 @@ def test_scratch_se_abre_de_un_zarpazo_y_se_cose_al_cerrar(jugoo):
     assert esperar(lambda: not capa.isVisible(), 3000)
 
 
-def test_a_aidyc_baja_un_angel_y_al_salir_se_lo_come_la_serpiente(jugoo):
+@pytest.mark.parametrize("serpiente", [False, True])
+def test_a_aidyc_baja_un_angel_y_al_salir_explota_la_c_o_sale_la_serpiente(jugoo, serpiente):
     _barra(jugoo)
     capa, eden = jugoo.SpaceWindow, jugoo.SpaceWindow.findChild(QObject, "eden")
+    assert eden.findChild(QObject, "cipher") is None  # quien no usa AidyC no lo carga
+    codigo = lambda: (c := eden.findChild(QObject, "cipher")) is not None and c.property("on")
+    assert eden.property("odds") == 0.0001  # la serpiente, una de cada 10 000
+    eden.setProperty("odds", 1 if serpiente else 0)
     cambia = jugoo.api.spaceChanged.emit
     for entra in (True, False):
         cambia("aidyc", "", entra)
         assert capa.isVisible() and esperar(lambda: eden.property("busy"), 1000)
         assert eden.property("out") is not entra
+        assert codigo() is (not entra and not serpiente)
+        assert eden.property("falls") is (not entra and serpiente)
         for cuadro in range(4):
             QTest.qWait(120)
-            _capturar(capa, f"aidyc-{'entra' if entra else 'sale'}-{cuadro}")
+            _capturar(capa, f"aidyc-{'entra' if entra else 'serpiente' if serpiente else 'sale'}-{cuadro}")
         assert esperar(lambda: not capa.isVisible(), 4000) and not eden.property("busy")
         assert eden.property("t") == (1 if entra else 0)  # ha acabado, no la han cortado
     # Entrar y salir enseguida: la luz se recoge, aún no hay ángel que comerse.
@@ -634,11 +641,12 @@ def test_a_aidyc_baja_un_angel_y_al_salir_se_lo_come_la_serpiente(jugoo):
     cambia("aidyc", "", False)
     assert eden.property("leaving") and not eden.property("out")
     assert esperar(lambda: not capa.isVisible(), 3000)
-    # Volver a entrar con la serpiente en pantalla: baja otro.
+    # Volver a entrar a media salida: baja otro.
     cambia("aidyc", "", False)
     assert esperar(lambda: eden.property("busy") and eden.property("u") > 0.2, 2000)
     cambia("aidyc", "", True)
     assert not eden.property("out") and not eden.property("leaving")
+    assert not codigo() and not eden.property("falls")
     assert esperar(lambda: not capa.isVisible(), 4000)
 
 

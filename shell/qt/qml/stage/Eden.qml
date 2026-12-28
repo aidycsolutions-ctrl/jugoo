@@ -5,12 +5,17 @@ import stage 1.0
 
 // AidyC's own space (special:aidyc). To come in, an A comes down in a shaft of
 // light, with its halo, and opens its wings: the gust clears the light and AidyC
-// is there. To leave, a snake comes in, curls up into a C and swallows the A: it is
-// seen going down its body, and the snake leaves with the halo on.
+// is there. To leave, a C blows up into code (Cipher.qml). Once in a blue moon it is
+// a snake that comes in, curls up into a C and swallows the A: it is seen going
+// down its body, and the snake leaves with the halo on.
 // The space is over the others and it goes away at once: here nothing waits.
 Curtain {
     id: root
-    ms: 760; msOut: 1050
+    ms: 760; msOut: snake ? 1050 : 950
+    // A hidden surprise: it is rolled each time, and no setting changes it.
+    property real odds: 0.0001      // 0.01 %, one in 10,000
+    property bool snake: false
+    onBusyChanged: if (busy && out) { snake = Math.random() < odds; used = true }
     full: 0.3       // all is light
     shut: 0.1
     readonly property real h: height
@@ -65,7 +70,8 @@ Curtain {
 
     // ---- The A.
     readonly property bool rises: busy && !out
-    readonly property bool falls: busy && out
+    readonly property bool falls: busy && out && snake
+    readonly property bool cast: rises || falls     // the A is in it
     readonly property real land: Stage.part(t, 0.03, 0.4)
     readonly property real up: Stage.part(t, 0.66, 1)
     readonly property real spread: out ? 0.45 + 0.4 * Math.abs(Math.sin(u * 46)) * Stage.part(u, 0.1, 0.24)
@@ -135,7 +141,19 @@ Curtain {
         }
     }
 
-    // ---- What the scene of the way out is seen against.
+    // ---- The way out, nearly always.
+    // It has a hundred texts: they are made once AidyC has been opened, little by
+    // little, and at once only if it is left before they are ready.
+    property bool used: false
+    onArrived: used = true
+    Loader {
+        anchors.fill: parent
+        active: root.used
+        asynchronous: !root.out
+        sourceComponent: Cipher { objectName: "cipher"; u: root.u; on: root.busy && root.out && !root.snake }
+    }
+
+    // ---- The other one: what it is seen against.
     Rectangle {
         anchors.fill: parent
         visible: root.falls
@@ -148,7 +166,7 @@ Curtain {
         source: root.glowArt; sourceSize: Qt.size(256, 256)
         width: root.h * 1.15; height: width
         x: root.letterX - width / 2; y: root.letterY - height / 2
-        visible: root.busy
+        visible: root.cast
         opacity: root.out ? 0.35 * Stage.part(root.u, 0, 0.1) * (1 - root.gulp) : root.letterSeen * Stage.part(root.t, 0.04, 0.2)
         scale: root.out ? 0.7 : 0.7 + 0.3 * root.spread
     }
@@ -172,7 +190,7 @@ Curtain {
     Item {
         id: angel
         x: root.letterX; y: root.letterY
-        visible: root.busy && root.letterSeen > 0
+        visible: root.cast && root.letterSeen > 0
         opacity: root.letterSeen
         scale: root.letterSize * (1 + 0.06 * (root.out ? 0 : root.up))
         rotation: root.out ? 26 * root.gulp + 2 * root.fear * Math.sin(root.u * 150) : 0
@@ -210,7 +228,7 @@ Curtain {
         readonly property real drop: Stage.part(root.u, 0.52, 0.63)
         readonly property point crown: root.onHead(-6, -78)
         source: root.haloArt
-        visible: root.busy
+        visible: root.cast
         wide: 160; tall: 60; ox: 80; oy: 30
         unit: root.h * 0.001
         px: root.out ? Stage.mix(root.stand.x, crown.x, Stage.wave(drop)) : root.letterX
@@ -222,7 +240,7 @@ Curtain {
     }
     function chance(n) { var v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v) }
     Repeater {      // the feathers that come off: with the gust, and with the bite
-        model: root.busy ? 12 : 0
+        model: root.cast ? 12 : 0
         Art {
             required property int index
             readonly property real k: root.out ? Stage.part(root.u, 0.46, 0.8) : Stage.part(root.t, 0.38 + 0.08 * root.chance(index), 1)
