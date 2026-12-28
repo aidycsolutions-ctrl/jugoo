@@ -26,13 +26,13 @@ Window {
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
     LayerShell.Window.activateOnShow: false
 
-    readonly property var acts: ({scratch: claw, gaming: invaders, Musica: chord})
+    readonly property var acts: ({scratch: claw, gaming: invaders, Musica: chord, aidyc: eden})
     property Item act: null         // the one being played
     property bool opening: false
     property bool seen: false       // it is on the screen: before, it would lose its start
     onFrameSwapped: if (visible && !seen) { seen = true; act.change(opening) }
     onVisibleChanged: if (!visible) act = null
-    Timer { interval: 1500; running: win.visible; onTriggered: win.visible = false }
+    Timer { interval: Math.max(1500, win.act ? 2 * Theme.duration(win.act.msOut) : 0); running: win.visible; onTriggered: win.visible = false }
     Connections {
         target: CenterApi
         function onSpaceChanged(name, monitor, open) {
@@ -66,6 +66,13 @@ Window {
         objectName: "invaders"
         anchors.fill: parent
         onDark: CenterApi.spaceDark()
+        onArrived: win.visible = false
+        onGone: win.visible = false
+    }
+    Eden {
+        id: eden
+        objectName: "eden"
+        anchors.fill: parent
         onArrived: win.visible = false
         onGone: win.visible = false
     }

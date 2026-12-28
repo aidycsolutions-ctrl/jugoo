@@ -16,6 +16,9 @@ from PyQt6.QtNetwork import QLocalSocket
 
 # The normal ones that open in their own way; jugoo_windowrules.lua has them too.
 OWN = ("gaming", "Musica")
+# AidyC's space (AidyCOS makes it) is seen through what is drawn, it does not slide.
+# Told from here: the rules of an AidyCOS machine do not come from this repository.
+_AIDYC_FADES = 'pcall(hl.workspace_rule, { workspace = "special:aidyc", animation = "fade" })'
 _AGAIN_MS = 3000
 _CAPSULES = b"jugoo-capsules,"
 _ADDRESS = re.compile(r"0x[0-9a-f]+")
@@ -75,7 +78,7 @@ class Espacios(QObject):
             self._eval(f'if JUGOO_CAPSULE_OPEN then JUGOO_CAPSULE_OPEN("{address}") end')
 
     def _tell(self) -> None:
-        self._eval(f"JUGOO_SPACES = {str(self._drawn).lower()}")
+        self._eval(f"JUGOO_SPACES = {str(self._drawn).lower()}" + (f" {_AIDYC_FADES}" if self._drawn else ""))
 
     def _eval(self, lua: str) -> None:
         # Nothing before ``start``: a test must not touch the Hyprland of the user.

@@ -615,11 +615,38 @@ def test_scratch_se_abre_de_un_zarpazo_y_se_cose_al_cerrar(jugoo):
     assert esperar(lambda: not capa.isVisible(), 3000)
 
 
+def test_a_aidyc_baja_un_angel_y_al_salir_se_lo_come_la_serpiente(jugoo):
+    _barra(jugoo)
+    capa, eden = jugoo.SpaceWindow, jugoo.SpaceWindow.findChild(QObject, "eden")
+    cambia = jugoo.api.spaceChanged.emit
+    for entra in (True, False):
+        cambia("aidyc", "", entra)
+        assert capa.isVisible() and esperar(lambda: eden.property("busy"), 1000)
+        assert eden.property("out") is not entra
+        for cuadro in range(4):
+            QTest.qWait(120)
+            _capturar(capa, f"aidyc-{'entra' if entra else 'sale'}-{cuadro}")
+        assert esperar(lambda: not capa.isVisible(), 4000) and not eden.property("busy")
+        assert eden.property("t") == (1 if entra else 0)  # ha acabado, no la han cortado
+    # Entrar y salir enseguida: la luz se recoge, aún no hay ángel que comerse.
+    cambia("aidyc", "", True)
+    assert esperar(lambda: eden.property("t") > 0.02 and eden.property("busy"), 1000)
+    cambia("aidyc", "", False)
+    assert eden.property("leaving") and not eden.property("out")
+    assert esperar(lambda: not capa.isVisible(), 3000)
+    # Volver a entrar con la serpiente en pantalla: baja otro.
+    cambia("aidyc", "", False)
+    assert esperar(lambda: eden.property("busy") and eden.property("u") > 0.2, 2000)
+    cambia("aidyc", "", True)
+    assert not eden.property("out") and not eden.property("leaving")
+    assert esperar(lambda: not capa.isVisible(), 4000)
+
+
 def test_sin_animaciones_scratch_no_espera_a_nadie(jugoo):
     avisos = []
     jugoo.api.spacesReady.connect(avisos.append)
     _barra(jugoo)
-    for acto, espacio in (("claw", "scratch"), ("invaders", "gaming"), ("chord", "Musica")):
+    for acto, espacio in (("claw", "scratch"), ("invaders", "gaming"), ("chord", "Musica"), ("eden", "aidyc")):
         jugoo.SpaceWindow.findChild(QObject, acto).setProperty("still", True)
         jugoo.api.spaceChanged.emit(espacio, "", True)
         assert not jugoo.SpaceWindow.isVisible()

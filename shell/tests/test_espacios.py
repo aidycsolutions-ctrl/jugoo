@@ -30,6 +30,18 @@ def test_abrir_cerrar_y_pasar_de_uno_a_otro(oido):
                            ("scratch", "HDMI-A-1", True), ("minimizados", "HDMI-A-1", True)]
 
 
+def test_el_de_aidyc_se_funde_solo_si_jugoo_dibuja_encima(oido, monkeypatch):
+    pedidos = []
+    monkeypatch.setattr(oido, "_eval", pedidos.append)
+    oido.drawn(False)
+    assert pedidos == ["JUGOO_SPACES = false"]
+    oido.drawn(True)
+    oido.feed(b"configreloaded>>\nactivespecial>>special:aidyc,eDP-1\nactivespecial>>,eDP-1\n")
+    assert len(pedidos) == 3 and pedidos[1] == pedidos[2]  # al recargar se olvida: se repite
+    assert pedidos[2].startswith("JUGOO_SPACES = true ") and '"special:aidyc", animation = "fade"' in pedidos[2]
+    assert oido.vistos == [("aidyc", "eDP-1", True), ("aidyc", "eDP-1", False)]
+
+
 def test_gaming_es_un_workspace_normal_de_su_monitor(oido):
     oido.feed(b"focusedmon>>eDP-1,1\nworkspace>>gaming\nworkspacev2>>gaming,gaming\nworkspace>>2\nworkspace>>3\n")
     # Mirar otro monitor no saca de gaming.
@@ -48,7 +60,7 @@ def test_hyprland_retrasa_los_mismos_que_se_dibujan():
     assert sorted(re.findall(r"(\w+) = true", propios)) == sorted(espacios.OWN)
     ventana = (project_root() / "shell/qt/qml/SpaceWindow.qml").read_text()
     actos = re.search(r"acts: \(\{(.*?)\}\)", ventana)[1]
-    assert set(re.findall(r"(\w+):", actos)) == {*espacios.OWN, "scratch"}
+    assert set(re.findall(r"(\w+):", actos)) == {*espacios.OWN, "scratch", "aidyc"}
 
 
 def test_las_ventanas_minimizadas_dicen_de_donde_y_a_donde(oido):
