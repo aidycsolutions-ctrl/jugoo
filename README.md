@@ -87,6 +87,10 @@ Hace tres preguntas: instalar las **obligatorias**, instalar las **opcionales**
 programas de los atajos) y ejecutar la **integración con Hyprland**
 (`acomodador.py`). Si se lanza sin terminal, se reabre en una.
 
+Con las obligatorias se instala también
+[AidyCExplorer](https://github.com/aidycsolutions-ctrl/aidycexplorer), el
+explorador de archivos, en `~/.local`.
+
 El grupo de música compila [Rustica](https://github.com/CarlosJGO/Rustica), el
 reproductor integrado. Tarda varios minutos y solo la primera vez.
 
@@ -246,6 +250,8 @@ En **Configuración → Cursores** se elige el cursor y su tamaño. «Hyprland»
 ### Añadir una mascota y sus animaciones
 
 Cada carpeta de `shell/assets/cat/keyboard/` es una mascota. Dentro va una carpeta por estado y, en ella, los cuadros de la animación con un número como nombre: `1.svg`, `2.svg`, `3.svg`… en el orden en que se ven (SVG, PNG o WebP).
+
+Las que tienen script en `libreto/` no están en git: Jugoo las genera en cada equipo al arrancar, la elegida primero, y las repite si cambia su script. La primera vez tarda unos minutos, en segundo plano; mientras, se ve otra. A mano: `python3 libreto/generar.py`. Las que hagas tú sin script son una carpeta normal y Jugoo no las toca.
 
 | Carpeta | Cuándo se ve |
 | --- | --- |
