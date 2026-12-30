@@ -31,7 +31,7 @@ from ...widgets.multimedia.media_format import (
 )
 from ...servicios.multimedia.media import MEDIA_DISPLAY_PLAYER, MEDIA_DISPLAY_WINDOW, is_rustica_player
 from ...servicios.multimedia.musica import suena_musica
-from ...servicios.red.network import build_network_bar_tooltip, network_bar_icon_name, network_bar_visual_state
+from ...servicios.red.network import network_bar_state
 from ...servicios.bluetooth.bluetooth import bluetooth_icon_name, bluetooth_visual_state, build_bluetooth_tooltip
 from ...servicios.escritorio.hyprland import WINDOW_ACTION_REQUESTED
 from ...servicios.teclado.gatos import zarpa
@@ -395,10 +395,7 @@ class QtBarHost:
                 "downloads": self._downloads_payload(),
                 "dock": self._dock_payload(workspaces, active.address),
                 "tray": tray, "tray_stacked": bool(config.TRAY_STACKED), "stats": stat,
-                # AidyCOS: Wi-Fi or wired (upstream showed only Ethernet, so
-                # laptops on Wi-Fi had no network icon).
-                "network": {"icon": network_bar_icon_name(network), "tooltip": build_network_bar_tooltip(network),
-                            "state": network_bar_visual_state(network)},
+                "network": network_bar_state(network),
                 "battery": self._battery_payload(),
                 "bluetooth": {"icon": bluetooth_icon_name(bluetooth), "tooltip": build_bluetooth_tooltip(bluetooth),
                               "state": bluetooth_visual_state(bluetooth) or ""},

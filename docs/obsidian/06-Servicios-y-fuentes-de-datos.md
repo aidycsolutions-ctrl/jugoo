@@ -24,6 +24,12 @@
   `wifi_connection_error`. Si falla, vuelve a pedir la contraseña.
 - Si había otra red conectada, se vuelve a ella; nunca al punto de acceso
   (`plan_wifi_restore_commands`, pruebas en `test_network_wifi_restore.py`).
+- «Ver contraseña»: Jugoo no guarda ninguna copia. `pc_password_ok` comprueba la
+  clave de sesión con `unix_chkpwd` (PAM) y solo entonces `wifi_password` pide a
+  NetworkManager la que ya tiene (`GetSecrets`). Es un candado del panel:
+  cualquier programa del usuario puede pedírsela a NetworkManager sin clave.
+- `network_view` dice qué conexión está en uso (punto de acceso, cable o Wi-Fi):
+  de ahí salen el icono de la barra y la pestaña con que se abre el panel.
 
 ## Clima
 

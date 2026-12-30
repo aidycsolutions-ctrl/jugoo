@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
+import os
+import pwd
+import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -139,6 +142,7 @@ _WIFI_CONNECTING_ICON = "network-wireless-acquiring-symbolic"
 _WIFI_NO_INTERNET_ICON = "network-wireless-no-route-symbolic"
 _WIFI_DISABLED_ICON = "network-wireless-disabled-symbolic"
 _NETWORK_OFFLINE_ICON = "network-offline-symbolic"
+_HOTSPOT_ICON = "network-wireless-hotspot-symbolic"
 
 _logger = logging.getLogger(__name__)
 
@@ -323,6 +327,43 @@ def network_bar_visual_state(snapshot: NetworkSnapshot) -> str:
             return "no-internet"
         return "disconnected"
     return ethernet_visual_state(snapshot) or "disconnected"
+
+
+def network_view(snapshot: NetworkSnapshot) -> str:
+    """La conexión en uso: decide el icono de la barra y la pestaña con que se abre el panel."""
+    if snapshot.hotspot.active:
+        return "hotspot"
+    primary = snapshot.primary
+    if primary is not None and primary.device_type == "ethernet" and primary.state in {"connected", "connecting"}:
+        return "ethernet"
+    return "wifi"
+
+
+def network_bar_state(snapshot: NetworkSnapshot) -> dict[str, str]:
+    if network_view(snapshot) == "hotspot":
+        sharing = snapshot.hotspot.shared_connection
+        return {"icon": _HOTSPOT_ICON,
+                "tooltip": f"Punto de acceso\n{snapshot.hotspot.ssid}\n"
+                           + ("Compartiendo Internet" if sharing else "Sin compartir Internet"),
+                "state": "connected" if sharing else "no-internet"}
+    return {"icon": network_bar_icon_name(snapshot), "tooltip": build_network_bar_tooltip(snapshot),
+            "state": network_bar_visual_state(snapshot)}
+
+
+def pc_password_ok(password: str) -> bool:
+    """Comprueba la clave de sesión del usuario con el ayudante de PAM, el único que puede leer su hash."""
+    helper = shutil.which("unix_chkpwd", path="/usr/bin:/usr/sbin:/sbin")
+    if helper is None:
+        _logger.error("Falta unix_chkpwd (PAM): no se puede comprobar la clave del PC")
+        return False
+    try:
+        return subprocess.run(
+            [helper, pwd.getpwuid(os.getuid()).pw_name, "nonull"],
+            input=password.encode() + b"\0", capture_output=True, timeout=3,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _logger.error("unix_chkpwd falló: %s", type(exc).__name__)
+        return False
 
 
 def connectivity_state_label(state: str) -> str:
@@ -1425,6 +1466,32 @@ class NetworkService:
             on_uuid,
         )
 
+    def wifi_password(self) -> str:
+        """Contraseña guardada de la red Wi-Fi conectada; "" si no tiene o no se puede leer."""
+        device_path = self._wifi_device_path()
+        if self._bus is None or device_path is None:
+            return ""
+        path = self._connection_path_for_active(self._device_active_connection(device_path))
+        if path in {"", "/"}:
+            return ""
+        section = "802-11-wireless-security"
+        try:
+            reply = self._bus.call_sync(
+                NM_BUS_NAME,
+                path,
+                NM_SETTINGS_CONNECTION_INTERFACE,
+                "GetSecrets",
+                GLib.Variant("(s)", (section,)),
+                None,
+                Gio.DBusCallFlags.NONE,
+                NETWORK_DBUS_TIMEOUT_MS,
+                None,
+            )
+        except GLib.Error as exc:
+            _logger.warning("GetSecrets failed: %s", exc.message)
+            return ""
+        return str(reply.unpack()[0].get(section, {}).get("psk", ""))
+
     def set_hotspot_enabled(
         self,
         enabled: bool,
@@ -1864,9 +1931,8 @@ class NetworkService:
         except GLib.Error as exc:
             self._store_hotspot_dbus_error(exc)
 
-    def _hotspot_active_connection_path(self) -> str:
-        wifi = self._snapshot.wifi
-        if self._bus is None or wifi is None or not wifi.device_path:
+    def _device_active_connection(self, device_path: str) -> str:
+        if self._bus is None:
             return ""
         try:
             device_proxy = Gio.DBusProxy.new_sync(
@@ -1874,14 +1940,21 @@ class NetworkService:
                 Gio.DBusProxyFlags.NONE,
                 None,
                 NM_BUS_NAME,
-                wifi.device_path,
+                device_path,
                 NM_DEVICE_INTERFACE,
                 None,
             )
             active = str(_cached_property(device_proxy, "ActiveConnection", "/") or "/")
         except GLib.Error:
             return ""
-        if active in {"", "/"}:
+        return "" if active == "/" else active
+
+    def _hotspot_active_connection_path(self) -> str:
+        wifi = self._snapshot.wifi
+        if self._bus is None or wifi is None or not wifi.device_path:
+            return ""
+        active = self._device_active_connection(wifi.device_path)
+        if not active:
             return ""
         if self._read_wifi_mode(wifi.device_path) == NM_802_11_MODE_AP:
             return active
