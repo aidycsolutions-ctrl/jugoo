@@ -235,7 +235,7 @@ Clic derecho en la mascota de la barra → «Actualizar» abre una terminal que 
 
 La mascota baila cuando suena música: Rustica, YouTube Music en cualquier espacio, o cualquier sonido en el espacio `Musica`. **SUPER+SHIFT+M** lleva ahí la ventana activa, para que baile con lo que sea. Se queda quieta con algo en pantalla completa; las de las órbitas, no. Se apaga en Configuración → Mascotas → «La mascota baila con la música».
 
-De vez en cuando sale a pasear y se queda en otro sitio de la barra: junto al lanzador, a un lado u otro de los espacios de trabajo o junto al sonido. Clic derecho → «ReRoll» la cambia por otra al azar, que queda elegida también en Configuración. Clic derecho → «Pasear» la saca a pasear en el momento, también con los paseos apagados, y la cuenta hasta el siguiente vuelve a empezar. Mientras camina no se la puede pulsar ni cambia por otra. Se apaga en Configuración → Mascotas → «La mascota pasea por la barra»; debajo, en «Minutos entre paseos», se elige el mínimo y el máximo, y cada espera es un tiempo al azar entre los dos.
+De vez en cuando sale a pasear y se queda en otro sitio de la barra: junto al lanzador, a un lado u otro de los espacios de trabajo o junto al sonido. Clic derecho → «ReRoll» la cambia por otra al azar, que queda elegida también en Configuración. Siempre que se cambia una por otra, la que estaba se va con su propio truco, una nube de humo tapa el relevo y la nueva sale de ella con el suyo. Clic derecho → «Pasear» la saca a pasear en el momento, también con los paseos apagados, y la cuenta hasta el siguiente vuelve a empezar. Mientras camina no se la puede pulsar ni cambia por otra. Se apaga en Configuración → Mascotas → «La mascota pasea por la barra»; debajo, en «Minutos entre paseos», se elige el mínimo y el máximo, y cada espera es un tiempo al azar entre los dos.
 
 Al escribir, cada tecla mueve la pata de su mitad del teclado: baja al pulsar, se queda abajo mientras se mantiene y sube al soltar. Con ritmo suben más y le cambia la cara. A la barra solo le llega qué pata golpea, nunca qué tecla fue.
 
@@ -251,7 +251,7 @@ En **Configuración → Cursores** se elige el cursor y su tamaño. «Hyprland»
 
 Cada carpeta de `shell/assets/cat/keyboard/` es una mascota. Dentro va una carpeta por estado y, en ella, los cuadros de la animación con un número como nombre: `1.svg`, `2.svg`, `3.svg`… en el orden en que se ven (SVG, PNG o WebP).
 
-Las que tienen script en `libreto/` no están en git: Jugoo las genera en cada equipo al arrancar, la elegida primero, y las repite si cambia su script. La primera vez tarda unos minutos, en segundo plano; mientras, se ve otra. A mano: `python3 libreto/generar.py`. Las que hagas tú sin script son una carpeta normal y Jugoo no las toca.
+Las que tienen script en `libreto/` ya vienen dibujadas. Para cambiar una no se tocan sus cuadros: se cambia su script, se pasa `python3 libreto/generar.py` y se suben los dos. Las que hagas tú sin script son una carpeta normal.
 
 | Carpeta | Cuándo se ve |
 | --- | --- |

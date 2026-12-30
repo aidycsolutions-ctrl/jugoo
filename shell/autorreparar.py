@@ -6,17 +6,16 @@ opción (monitores, funciones de juego, atajos, tema), los snippets que copia
 ``acomodador.py`` o un paquete nuevo. Aquí se comprueba todo eso:
 
 1. ``faltan_python``: módulos sin los que la barra no carga (antes de importar
-   GTK/Qt). Si falta alguno, Jugoo abre ``instalar.sh`` en una terminal y sale.
+   GObject/Qt). Si falta alguno, Jugoo abre ``instalar.sh`` en una terminal y sale.
 2. ``faltan_comandos``: programas obligatorios. Jugoo arranca igual y abre
    ``instalar.sh`` para que los instales.
 3. ``reparar_hypr``: crea lo que falte en ``~/.config/hypr`` sin pisar nada que
    exista (los snippets de hyprConfig no se ensucian en git) y recarga Hyprland.
-4. ``generar_mascotas``: dibuja las que falten o hayan cambiado (no están en git).
 
 El instalador se abre como mucho una vez por arranque del equipo. A mano:
 ``jugoo --reparar``.
 
-Solo usa la biblioteca estándar arriba: tiene que funcionar aunque falte GTK.
+Solo usa la biblioteca estándar arriba: tiene que funcionar aunque falte todo lo demás.
 """
 
 from __future__ import annotations
@@ -75,7 +74,7 @@ PYTHON_MODULES = (
     ("numpy", "python-numpy", "python3-numpy"),
     ("PyQt6", "python-pyqt6", "python3-pyqt6"),
 )
-GI_NAMESPACES = (("Gtk", "3.0"), ("GtkLayerShell", "0.1"))
+GI_NAMESPACES = (("Gtk", "3.0"), ("GtkLayerShell", "0.1"), ("GdkPixbuf", "2.0"), ("PangoCairo", "1.0"), ("Dbusmenu", "0.4"))
 
 # Programas de REQUIRED en instalar.sh que Jugoo llama directamente.
 COMMANDS = (
@@ -321,7 +320,7 @@ def reparar_hypr(
 
 
 def comprobar_antes_de_cargar() -> None:
-    """Desde __main__, antes de importar GTK/Qt: sin módulos no hay Jugoo."""
+    """Desde __main__, antes de importar GObject/Qt: sin módulos no hay Jugoo."""
     missing = faltan_python()
     if not missing:
         return
@@ -346,25 +345,6 @@ def revisar_en_segundo_plano(juegos_activos: Callable[[], bool]) -> threading.Th
             _log(f"error inesperado: {error}")
 
     thread = threading.Thread(target=run, name="jugoo-autorreparar", daemon=True)
-    thread.start()
-    return thread
-
-
-def generar_mascotas(primera: str, lista: Callable[[str], None]) -> threading.Thread:
-    """Las que falten, en otro proceso; ``lista`` recibe cada una al acabarla, desde este hilo."""
-
-    def run() -> None:
-        try:
-            with subprocess.Popen(
-                [sys.executable, str(ROOT / "libreto" / "generar.py"), primera],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
-            ) as proceso:
-                for linea in proceso.stdout:
-                    lista(linea.strip())
-        except OSError as error:
-            _log(f"no pude generar las mascotas: {error}")
-
-    thread = threading.Thread(target=run, name="jugoo-mascotas", daemon=True)
     thread.start()
     return thread
 

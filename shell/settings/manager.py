@@ -38,7 +38,6 @@ class SettingsManager:
         path: Path | None = None,
         theme_setter: Callable[[str], bool] | None = None,
         theme_choices: Callable[[], tuple[tuple[str, str], ...]] | None = None,
-        font_setter: Callable[[str], bool] | None = None,
         font_choices: Callable[[], tuple[tuple[str, str], ...]] | None = None,
         corner_setter: Callable[[str], bool] | None = None,
         animation_refresh: Callable[[], bool] | None = None,
@@ -73,7 +72,6 @@ class SettingsManager:
         self._event_bus = event_bus
         self._theme_setter = theme_setter
         self._theme_choices = theme_choices
-        self._font_setter = font_setter
         self._font_choices = font_choices
         self._corner_setter = corner_setter
         self._hooks: dict[str, ApplyHook] = {}
@@ -263,7 +261,6 @@ class SettingsManager:
 
     def _register_builtin_hooks(self) -> None:
         self._hooks["tema.active"] = self._apply_theme
-        self._hooks["apariencia.ui_font"] = self._apply_ui_font
         self._hooks["apariencia.bordes"] = self._apply_borders
         self._hooks["apariencia.animations_enabled"] = self._apply_animations
         self._hooks["apariencia.starfield_enabled"] = self._apply_starfield
@@ -331,16 +328,6 @@ class SettingsManager:
             return
         if not self._corner_setter(str(value)):
             print(f"Jugoo settings: border style {value!r} rejected")
-
-    def _apply_ui_font(
-        self, _manager: SettingsManager, _definition: SettingDef, value: Any
-    ) -> None:
-        if self._font_setter is None:
-            return
-        from ..ui.fonts import normalize_ui_font
-
-        if not self._font_setter(normalize_ui_font(value)):
-            print(f"Jugoo settings: ui font {value!r} rejected")
 
     def _apply_volume_osd(
         self, _manager: SettingsManager, _definition: SettingDef, value: Any

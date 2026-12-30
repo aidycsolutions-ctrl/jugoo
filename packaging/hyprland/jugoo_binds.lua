@@ -39,7 +39,7 @@ hl.bind(mainMod .. " + V", jugoo_cmd("action clipboard"))
 hl.bind(mainMod .. " + Z", jugoo_cmd("action radial-launcher"))
 hl.bind(mainMod .. " + SHIFT + Z", jugoo_cmd("action settings"))
 hl.bind(mainMod .. " + SHIFT + J", jugoo_cmd("action restart"))
-hl.bind(mainMod .. " + X", jugoo_cmd("action control-center"))
+hl.bind(mainMod .. " + X", jugoo_cmd("action phone"))
 hl.bind(mainMod .. " + A", jugoo_cmd("action notifications"))
 hl.bind(mainMod .. " + ALT + C", jugoo_cmd("action session"))
 

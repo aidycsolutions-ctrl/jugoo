@@ -18,7 +18,7 @@ from ...models import PhoneDevice
 from ...popup_handle import hide_popup, present_popup
 from ...servicios.movil.kdeconnect import phone_icon_name
 from ...ui.starfield import install_starfield, resolve_event_bus
-from ...window_identity import (
+from ...gtk_windows import (
     configure_interactive_popup,
     configure_toplevel,
     register_shell_popup,

@@ -580,7 +580,7 @@ def close_application(app: Any, runner: Runner = _default_runner) -> int:
 def _open_panel(shell: Any, name: str) -> None:
     controller = getattr(shell, "control_center_controller", None)
     if controller is None:
-        raise RuntimeError("la barra no tiene centro de control")
+        raise RuntimeError("la barra aún no tiene paneles")
     opener = getattr(controller, f"open_{name}_panel", None) or getattr(
         controller, f"toggle_{name}_panel", None
     )

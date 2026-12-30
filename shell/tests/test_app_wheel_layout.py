@@ -136,4 +136,3 @@ def test_app_wheel_is_hidden_from_phone_remote_but_still_a_pc_action() -> None:
     assert "app-wheel" in known_action_names()
     # Other global binds still reach the phone list.
     assert "launcher" in names
-    assert "control-center" in names

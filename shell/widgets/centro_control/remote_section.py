@@ -10,8 +10,12 @@ from gi.repository import Gtk
 
 from ...models import RemoteControlSnapshot
 from ...servicios.movil.remoto.servidor import RemoteControlService
-from ...ui import ShellModule
-from .network_section import wifi_qr_matrix
+from ...ui.module import ShellModule
+
+try:
+    import qrcode
+except ImportError:
+    qrcode = None
 
 _QR_SIZE_PX = 200
 
@@ -28,6 +32,15 @@ def remote_status_label(snapshot: RemoteControlSnapshot) -> str:
     if snapshot.clients > 1:
         return f"{snapshot.clients} dispositivos conectados"
     return "Listo. Escanea el código QR con la cámara del teléfono."
+
+
+def qr_matrix(payload: str) -> list[list[bool]] | None:
+    if qrcode is None:
+        return None
+    code = qrcode.QRCode(border=2, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    code.add_data(payload)
+    code.make(fit=True)
+    return code.get_matrix()
 
 
 class ControlCenterRemoteSection(ShellModule):
@@ -131,7 +144,7 @@ class ControlCenterRemoteSection(ShellModule):
         self._status.set_text(remote_status_label(snapshot))
         if snapshot.url != self._qr_url:
             self._qr_url = snapshot.url
-            self._qr_matrix = wifi_qr_matrix(snapshot.url) if snapshot.url else None
+            self._qr_matrix = qr_matrix(snapshot.url) if snapshot.url else None
             self._qr.queue_draw()
         self._url.set_text(snapshot.url)
         self._ca_url.set_text(

@@ -1,4 +1,4 @@
-"""User-editable shell configuration that cannot be expressed in GTK CSS."""
+"""User-editable shell configuration that cannot be expressed in a theme."""
 
 from __future__ import annotations
 
@@ -18,27 +18,6 @@ COLOR_INTERVAL_S = "2"
 HYPRLAND_THEME_EXPORT_PATH = "~/.config/hypr/config/jugoo_theme_generated.lua"
 
 # Settings Center overlay (same layer-shell family as Search/Clipboard/Emoji).
-SETTINGS_CARD_WIDTH = 780
-SETTINGS_CARD_HEIGHT = 560
-# Unified control center: three sibling panels, shared height, flexible center width.
-CONTROL_CENTER_LEFT_WIDTH = 200
-CONTROL_CENTER_RIGHT_WIDTH = 220
-CONTROL_CENTER_CENTER_MIN_WIDTH = 440
-CONTROL_CENTER_CENTER_SETTINGS_WIDTH = 560
-CONTROL_CENTER_GAP = 0
-CONTROL_CENTER_CHROME = 24  # shell padding
-CONTROL_CENTER_WIDTH = (
-    CONTROL_CENTER_LEFT_WIDTH
-    + CONTROL_CENTER_CENTER_MIN_WIDTH
-    + CONTROL_CENTER_RIGHT_WIDTH
-    + CONTROL_CENTER_CHROME
-)
-CONTROL_CENTER_SETTINGS_WIDTH = (
-    CONTROL_CENTER_LEFT_WIDTH
-    + CONTROL_CENTER_CENTER_SETTINGS_WIDTH
-    + CONTROL_CENTER_RIGHT_WIDTH
-    + CONTROL_CENTER_CHROME
-)
 
 # ``None`` mirrors Hyprland exactly. Set an integer to retain empty targets 1..N.
 PERSISTENT_WORKSPACES: int | None = None
@@ -67,7 +46,6 @@ BAR_RETRACT_GAP_PX = 4
 # Optional shell chrome (safe to disable; core bar still works).
 SHELL_ANIMATIONS_ENABLED = True
 STARFIELD_ENABLED = True
-DISINTEGRATE_CLOSE_ENABLED = True
 KEYBOARD_CAT_ENABLED = True
 # The cat sways while music plays (reuses the visualizer levels; no extra capture).
 KEYBOARD_CAT_DANCE_ENABLED = True
@@ -103,13 +81,6 @@ POPUP_EDGE_MARGIN = 8
 # Volume OSD auto-hide delay after the last default-sink volume/mute/output change.
 VOLUME_OSD_HIDE_DELAY_MS = 1200
 
-# Compact system-volume control on the top bar.
-VOLUME_BAR_SLIDER_WIDTH = 72
-VOLUME_BAR_ICON_SIZE = 16
-VOLUME_BAR_SCROLL_STEP = 0.05
-
-# GTK 3 exposes these through widget APIs rather than its CSS property set.
-APPLICATION_ICON_SIZE = 18
 # Stable pixel width for the active-window block (title length must not affect bar layout).
 ACTIVE_WINDOW_WIDTH = 220
 WORKSPACE_VISIBLE_ICON_LIMIT = 4
@@ -135,7 +106,6 @@ TASKS_POPUP_OFFSET = 8
 TASKS_POPUP_WIDTH = 380
 TASKS_POPUP_MAX_HEIGHT = 520
 TASKS_ROLLOVER_INTERVAL_SEC = 30
-CLOCK_CALENDAR_TASKS_MAX_HEIGHT = 220
 
 # Background task watcher (separate process; does not keep Llama loaded).
 TASK_WATCHER_ENABLED = True
@@ -195,8 +165,6 @@ STATS_GPU_NORMAL_C = 72
 STATS_GPU_FAN_START_C = 50
 
 # System tray module.
-TRAY_ICON_SIZE = 16
-TRAY_ICON_PADDING = 4
 TRAY_STACKED = False
 
 # Network module (NetworkManager-backed service).
@@ -218,10 +186,8 @@ CLIMA_MOSTRAR = True
 CLIMA_AUTOMATICA = True
 CLIMA_UNIDAD = "c"
 
-# Control center popup.
-CONTROL_CENTER_POPUP_OFFSET = 6
-CONTROL_CENTER_POPUP_WIDTH = 400
-CONTROL_CENTER_POPUP_MAX_HEIGHT = 560
+# Panels below the bar (network, bluetooth, tasks...).
+PANEL_OFFSET = 6
 
 # Power menu module.
 POWER_MENU_OFFSET = 6
@@ -242,13 +208,9 @@ NOTIFICATIONS_PAUSED_DEFAULT = False
 NOTIFICATION_POPUP_OFFSET = 10
 NOTIFICATION_POPUP_WIDTH = 360
 NOTIFICATION_POPUP_MAX_HEIGHT = 540
-NOTIFICATION_POPUP_ROW_BODY_LINES = 4
-NOTIFICATION_POPUP_LIST_SPACING = 6
 # Chrome maps first. Each block then slides in on its own; the next one waits
 # this long so a batch already in memory still stacks one by one. The row
 # duration is how long that block (and the window) takes to grow.
-NOTIFICATION_POPUP_REVEAL_STAGGER_MS = 120
-NOTIFICATION_POPUP_ROW_APPEAR_MS = 200
 
 # Grouped notifications as a card that slides out from behind the popup
 # (separate window that Hyprland slides with its windowsMove animation).
@@ -265,11 +227,8 @@ NOTIFICATIONS_DECK_HOVER_GRACE_MS = 120
 NOTIFICATIONS_DECK_HOVER_INTENT_MS = 140
 NOTIFICATIONS_HOVER_POLL_MS = 40
 # Laying out a long list takes ~1 ms per row; past this the card says "y N más".
-NOTIFICATIONS_DECK_MAX_ROWS = 30
 # The card is the popup minus this inset per side, so at rest no edge shows.
-NOTIFICATION_DECK_INSET = 6
 # Width still tucked under the popup when the card is out.
-NOTIFICATION_DECK_OVERLAP = 18
 
 # Timeouts (milliseconds). 0 = persist until manually dismissed.
 NOTIFICATIONS_DEFAULT_TIMEOUT_MS = 5000
@@ -279,31 +238,25 @@ NOTIFICATIONS_CRITICAL_PERSIST = True
 # Incoming toast (separate from history popup).
 NOTIFICATIONS_TOAST_ENABLED = True
 NOTIFICATIONS_MAX_VISIBLE_TOASTS = 3
-NOTIFICATIONS_TOAST_STACK_STEP = 88
 NOTIFICATIONS_TOAST_WIDTH = 340
 NOTIFICATIONS_TOAST_MAX_HEIGHT = 96
-NOTIFICATIONS_TOAST_TIMEOUT_MS = 5000
 # No toast/sound when the sender has a window on the active workspace (critical still shows).
 NOTIFICATIONS_SUPPRESS_ON_ACTIVE_WORKSPACE = True
 
 # Fullscreen "whisper": own compact HUD chip (not a scaled-down toast).
 NOTIFICATIONS_WHISPER_WIDTH = 300
 NOTIFICATIONS_WHISPER_MAX_HEIGHT = 34
-NOTIFICATIONS_WHISPER_ICON_SIZE = 14
 NOTIFICATIONS_WHISPER_MAX_VISIBLE = 1
 NOTIFICATIONS_WHISPER_TIMEOUT_MS = 3200
 NOTIFICATIONS_WHISPER_CRITICAL_TIMEOUT_MS = 5500
 NOTIFICATIONS_WHISPER_TOP_MARGIN = 14
 
-# Assistant card (startup briefing / Jugoo speaking). Separate from toasts.
+# The cat's speech balloon (startup briefing, answers of the AI). Separate from toasts.
 ASSISTANT_CARD_WIDTH = 420
 ASSISTANT_CARD_MAX_HEIGHT = 420
 ASSISTANT_CARD_MESSAGE_MAX_HEIGHT = 300
-ASSISTANT_ICON_SIZE = 32
-ASSISTANT_TOP_MARGIN = 56
 AI_PROMPT_TOP_MARGIN = 52
 AI_PROMPT_WIDTH = 520
-ASSISTANT_SLIDE_PX = 10
 
 # History grouping: "summary" = by contacto/título (WhatsApp-style);
 # "app" = todas las de una app juntas. EXCEPTIONS flips the default per app key.
@@ -312,7 +265,6 @@ NOTIFICATIONS_GROUPING_EXCEPTIONS = ""
 
 # Sound (non-blocking; shell works without the file).
 NOTIFICATIONS_SOUND_ENABLED = True
-NOTIFICATIONS_SOUND_PATH = "assets/notification.ogg"
 # File chosen in Settings; empty = the one above.
 NOTIFICATIONS_SOUND_CUSTOM_PATH = ""
 NOTIFICATIONS_SOUND_MAX_EXECUTIONS_PER_WINDOW = 3
@@ -331,7 +283,6 @@ MEDIA_DBUS_PROPERTIES = "org.freedesktop.DBus.Properties"
 MEDIA_REFRESH_DEBOUNCE_MS = 150
 MEDIA_TRACK_CHANGE_REFRESH_MS = 300
 MEDIA_POSITION_POLL_MS = 1000
-MEDIA_ARTWORK_CACHE_DIR = ".cache/waybar-shell/media-artwork"
 MEDIA_ARTWORK_DOWNLOAD_TIMEOUT_SEC = 8
 MEDIA_POPUP_OFFSET = 6
 MEDIA_POPUP_WIDTH = 320
@@ -356,8 +307,6 @@ PINNED_APPS_VISIBLE_LIMIT = 9
 RADIAL_RING_LIMIT = 8
 # Windows per orbit in the workspaces-as-suns view. "0": as many as fit well.
 ORBIT_RING_LIMIT = "0"
-PINNED_APP_ICON_SIZE = 20
-PINNED_APP_SPACING = 2
 PINNED_OVERFLOW_OFFSET = 4
 # Cap overflow / dock-menu height so long pin lists scroll instead of growing forever.
 # Extras hugs content; this is only the scroll ceiling (~2–3 icon rows).
@@ -376,8 +325,6 @@ DESKTOP_ICON_DRAG_THRESHOLD_PX = 6
 
 # Application launcher overlay (Super+Space).
 LAUNCHER_WIDTH = 440
-LAUNCHER_ROW_ICON_SIZE = 28
-LAUNCHER_LIST_SPACING = 2
 
 # Steam games catalog. Libraries come from Steam's libraryfolders.vdf; these
 # extra paths (separated by ";" or ":") only back it up when it misses one.
@@ -402,15 +349,9 @@ CLIPBOARD_HISTORY_LIMIT = 200
 CLIPBOARD_MAX_TEXT_BYTES = 1 * 1024 * 1024
 CLIPBOARD_MAX_HISTORY_BYTES = 25 * 1024 * 1024
 # Backward-compatible alias used by older imports/tests.
-CLIPBOARD_MAX_ITEM_BYTES = CLIPBOARD_MAX_TEXT_BYTES
 CLIPBOARD_PREVIEW_CHARS = 96
 CLIPBOARD_PREVIEW_LINES = 2
-CLIPBOARD_THUMBNAIL_SIZE = 56
 # Split card: history list + full detail pane (same window).
-CLIPBOARD_PICKER_WIDTH = 820
-CLIPBOARD_PICKER_HEIGHT = 480
-CLIPBOARD_LIST_WIDTH = 300
-CLIPBOARD_DETAIL_IMAGE_MAX = 520
 
 # Emoji picker (Super+period).
 EMOJI_PICKER_COLUMNS = 9
@@ -426,3 +367,8 @@ AUDIO_VISUALIZER_INTERVAL_MS = 1000 // AUDIO_VISUALIZER_FPS
 AUDIO_VISUALIZER_PCM_RATE = 16000
 AUDIO_VISUALIZER_PCM_CHANNELS = 1
 AUDIO_VISUALIZER_PCM_LATENCY = 256
+
+# AidyCOS: the phone panel.
+CONTROL_CENTER_POPUP_OFFSET = 6
+CONTROL_CENTER_POPUP_WIDTH = 400
+CONTROL_CENTER_POPUP_MAX_HEIGHT = 560

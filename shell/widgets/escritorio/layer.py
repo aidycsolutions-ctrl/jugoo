@@ -20,7 +20,7 @@ from ...servicios.escritorio.desktop_icons.service import (
     DesktopIconsService,
 )
 from .mask import apply_input_region, prepare_transparent_toplevel
-from ...window_identity import configure_toplevel
+from ...gtk_windows import configure_toplevel
 from .icon_widget import DesktopIconWidget
 
 

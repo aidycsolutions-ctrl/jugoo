@@ -35,7 +35,7 @@ Window {
     property var live: ({cat: {}, downloads: {}, stats: {}})
     property var spectrum: ({visible: false, bars: []})
     // The host sends retract targets; the slide runs here on Qt's render loop
-    // so it stays smooth even while the shell's GTK thread is busy.
+    // so it stays smooth even while the shell's main thread is busy.
     property real retractShown: 0
     property real retractTarget: 0
     NumberAnimation {
@@ -403,7 +403,7 @@ Window {
                 icon: gauged ? "" : "system-shutdown-symbolic"
                 width: gauged ? powerRow.width + 8 : 30
                 actor: gauged ? powerRow : defaultActor
-                tooltip: (gauged && info.tooltip ? info.tooltip + " · " : "") + "Sesión · clic derecho: centro de control"
+                tooltip: (gauged && info.tooltip ? info.tooltip + " · " : "") + "Sesión"
                 Row {
                     id: powerRow
                     anchors.centerIn: parent; spacing: 2
@@ -544,6 +544,14 @@ Window {
             else if (key === "update") win.send("click", "cat", 1, null, {})
         }
     }
+    // What it says takes the same place as the menu: opening the menu cuts it short.
+    CatSpeech {
+        id: speech
+        center: catSlot.catEnabled ? catMenu.center : win.width / 2
+        below: catMenu.below
+        tailed: catSlot.catEnabled
+    }
+    Connections { target: catMenu; function onOpenedChanged() { if (catMenu.opened) speech.tell("close", false) } }
     // The cat lives on its own small surface over the bar: whatever it does, the
     // bar is not painted again; the same goes for the download ring at its side.
     // Their place in the bar, the clicks and the hover stay in `catBox`. A child surface would make Hyprland repaint the
@@ -600,6 +608,7 @@ Window {
                 rigMs: win.live.cat ? win.live.cat.rig_ms || 0 : 0
                 rigSmooth: stroll.walking
                 sceneOf: folder => CenterApi.catScene(String(folder))
+                trickOf: folder => CenterApi.catTrick(folder)
                 layers: win.live.cat ? win.live.cat.layers || "" : ""
                 clap: win.live.cat ? win.live.cat.clap || [] : []
                 lean: win.live.cat && win.live.cat.lean !== undefined ? win.live.cat.lean : 3.5

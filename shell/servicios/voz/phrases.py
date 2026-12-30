@@ -140,15 +140,15 @@ def builtin_voice_commands() -> tuple[VoiceCommand, ...]:
             confirm="Abriendo notificaciones",
         ),
         VoiceCommand(
-            id="action:control-center",
+            id="action:phone",
             phrases=(
-                "abre el centro de control",
-                "abrir centro de control",
-                "centro de control",
+                "abre el panel del teléfono",
+                "abrir panel del teléfono",
+                "panel del teléfono",
             ),
             kind="action",
-            target="control-center",
-            confirm="Abriendo el centro de control",
+            target="phone",
+            confirm="Abriendo el panel del teléfono",
         ),
         VoiceCommand(
             id="action:clipboard",

@@ -16,7 +16,7 @@ from ...config import AI_PROMPT_TOP_MARGIN, AI_PROMPT_WIDTH
 from ...identity import TITLE_VOICE_LISTEN
 from ...popup_handle import hide_popup, present_popup
 from ...ui.starfield import install_starfield, resolve_event_bus
-from ...window_identity import (
+from ...gtk_windows import (
     configure_interactive_popup,
     configure_toplevel,
     register_shell_popup,

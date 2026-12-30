@@ -8,8 +8,7 @@ gi.require_version("Gtk", "3.0")
 
 from gi.repository import Gtk
 
-from .tokens import SHELL_MODULE_INNER_SPACING
-
+SHELL_MODULE_INNER_SPACING = 6
 SHELL_MODULE_CLASS = "shell-module"
 
 

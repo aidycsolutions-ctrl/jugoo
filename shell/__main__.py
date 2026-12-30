@@ -36,7 +36,15 @@ if "--reparar" in sys.argv[1:]:
 
     raise SystemExit(reparar_main())
 
-# Sin GTK/PyQt6 la barra no carga: abre instalar.sh en vez de morir en un import.
+# Los atajos de Hyprland pasan por aquí: con Jugoo ya abierto basta con darle el recado,
+# sin cargar el resto (un segundo). SDDM se aplica en su propio proceso, en app.main.
+if sys.argv[1:2] == ["action"] and sys.argv[2:3] not in ([], ["list"], ["sddm-apply"], ["sddm-restore"]):
+    from .recado import dar_recado
+
+    if (estado := dar_recado(sys.argv)) is not None:
+        raise SystemExit(estado)
+
+# Sin GObject/PyQt6 la barra no carga: abre instalar.sh en vez de morir en un import.
 from .autorreparar import comprobar_antes_de_cargar
 
 comprobar_antes_de_cargar()

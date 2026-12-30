@@ -13,7 +13,7 @@ import pytest
 from gi.repository import GLib
 
 from shell import app as app_module
-from shell.app import ShellApplication, ShellGtkApplication
+from shell.app import ShellApplication, JugooApplication
 from shell.runtime_relaunch import collect_inherited_children
 from shell.controllers import power
 
@@ -51,7 +51,7 @@ def test_sigterm_closes_watchers_and_still_dies_from_the_signal(monkeypatch):
         app_module.signal, "signal", lambda number, action: calls.append((number, action))
     )
     monkeypatch.setattr(app_module.os, "kill", lambda _pid, number: calls.append(number))
-    ShellGtkApplication._on_sigterm(SimpleNamespace(_shell_window=window))
+    JugooApplication._on_sigterm(SimpleNamespace(_shell_window=window))
     assert calls == ["close", (signal.SIGTERM, signal.SIG_DFL), signal.SIGTERM]
 
 

@@ -945,7 +945,7 @@ class MediaService:
         method: str,
         on_done: Callable[[bool], None],
     ) -> None:
-        """Send an MPRIS method without blocking the GTK thread."""
+        """Send an MPRIS method without blocking the main thread."""
 
         def _finish(source: Gio.DBusProxy, result: Gio.AsyncResult, _data: object) -> None:
             try:
@@ -1490,7 +1490,7 @@ class MediaService:
             art_url = metadata_field(metadata, "mpris:artUrl", "xps:artUrl")
             duration = metadata_int(metadata, "mpris:length")
             position = _fresh_player_property_int(player, "Position", 0)
-            artwork_path = self._artwork_paths.get(art_url, state.artwork_path)
+            artwork_path = self._artwork_paths.get(art_url, state.artwork_path) if art_url else ""
             state.artwork_path = artwork_path
             try:
                 volume = float(_cached_property(player, "Volume", 1.0) or 0.0)
@@ -1540,6 +1540,9 @@ class MediaService:
         cached = self._artwork_cache.resolve(player.art_url, on_ready=_on_ready)
         if cached:
             self._artwork_paths[player.art_url] = cached
+            # The snapshot was read before this lookup and still has the old cover.
+            if cached != player.artwork_path:
+                GLib.idle_add(self._refresh_after_artwork)
 
     def _refresh_after_artwork(self) -> bool:
         self._refresh_snapshot(emit=True)

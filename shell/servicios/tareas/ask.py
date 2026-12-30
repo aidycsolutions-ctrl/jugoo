@@ -17,7 +17,7 @@ from .vigilancia.ia import LocalTextGenerator
 
 # Conversational assistant — NOT the short-notification voice used for reminders.
 _CHAT_SYSTEM_PROMPT = (
-    "Eres Jugoo, el compañero de escritorio del usuario. "
+    "Eres Jugoo, la mascota de escritorio del usuario. "
     "Hablas en español, cercano y natural, como en un chat de verdad. "
     "Responde con claridad y sustancia: explica, da razones, matices o pasos "
     "cuando ayuden. No te limites a una frase corta salvo que la pregunta lo pida. "
@@ -356,7 +356,7 @@ def _post_assistant(
 
 
 def _schedule_on_gtk(callback: Callable[[], bool]) -> None:
-    """Run ``callback`` on the GTK main context (or immediately in unit tests)."""
+    """Run ``callback`` on the main context (or immediately in unit tests)."""
     import threading
 
     try:

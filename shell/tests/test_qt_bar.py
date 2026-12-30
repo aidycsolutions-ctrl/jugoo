@@ -42,7 +42,7 @@ def bar(monkeypatch):
                tasks_controller=Mock(watcher_status="active"),
                calendar_controller=Mock(), pinned_apps_controller=Mock(), media_controller=Mock(),
                control_center_controller=Mock(), toggle_workspace_panel=Mock(), color_service=Mock(),
-               toggle_settings=Mock(),toggle_radial_launcher_from_bar=Mock(),toggle_session=Mock(),toggle_control_center=Mock(),toggle_notifications=Mock())
+               toggle_settings=Mock(),toggle_radial_launcher_from_bar=Mock(),toggle_session=Mock(),toggle_phone_panel=Mock(),toggle_notifications=Mock())
     shell.settings_manager.get.return_value=""
     center=NS(_theme_payload=lambda: {},_server=Mock(client_count=1),_dispatch_main=lambda f:f(),start_if_needed=Mock())
     instance=QtBarHost(shell,center)
@@ -150,16 +150,15 @@ def test_native_geometry_drives_the_popup_anchors(bar):
     anchor=bar.shell.bar_anchors["power"]
     payload=dict(kind="layout", monitor="DP-1",geometry=[-1920,0,1920,55],anchors={"power":[-40,8,30,40]})
     bar.handle(payload)
-    from shell.window_identity import anchor_button_geometry, shell_window_bottom
+    from shell.window_identity import anchor_button_geometry
     geometry=anchor_button_geometry(anchor)
     assert (geometry.left,geometry.bottom)==(-40,48)
-    assert shell_window_bottom(anchor)==48
     assert bar.ready
     bar.shell.color_service.set_bar_inset.assert_called_once_with(55)
     bar.center._server.client_count=0
     bar.publish=Mock()
     bar.tick()
-    assert anchor_button_geometry(anchor) is None and shell_window_bottom(anchor) is None
+    assert anchor_button_geometry(anchor) is None
     assert not bar.ready
 
 
@@ -171,7 +170,7 @@ def test_each_block_and_button_opens_its_own_thing(bar):
     bar.shell.toggle_radial_launcher_from_bar.assert_called_once()
     bar.shell.pinned_apps_controller.toggle_popup.assert_called_once()
     bar.shell.toggle_session.assert_called_once()
-    bar.shell.toggle_control_center.assert_called_once()
+    bar.shell.toggle_phone_panel.assert_called_once()
     bar.shell.toggle_settings.assert_called_once()
     bar.shell.calendar_controller.toggle_popup.assert_called_once()
     bar.shell.stats_controller.toggle_popup.assert_called_once()
@@ -428,13 +427,14 @@ def test_the_cat_walks_to_another_place_and_does_not_listen_on_the_way(bar):
     q.cat(walk_turned=True);q.wait(30);assert picture.property("mirror")
     q.cat(walk=0,walk_turned=False);q.wait(1000)
     assert q.stroll.property("place")=="status" and not picture.property("mirror")
-    # It stands still while it changes shape, at both ends, with its place still open.
+    # It stands still while it changes shape, with its place still open; at the end, only
+    # once it no longer looks like walking (the last two thirds).
     q.wait(520);far=middle().x()
     q.stroll.setProperty("target","after");q.cat(walk=1500,walk_pose=400);q.wait(250)
     assert middle().x()==far and q.stroll.property("room")=="status"
     q.wait(350);assert at()<far
-    q.wait(520);there=q.stroll.property("at");q.wait(200)
-    assert q.stroll.property("moving") and abs(q.stroll.property("at")-there)<=1
+    q.wait(500);gliding=q.stroll.property("at");q.wait(140);there=q.stroll.property("at");q.wait(120)
+    assert gliding-there>5 and q.stroll.property("moving") and abs(q.stroll.property("at")-there)<=1
     q.wait(300);q.cat(walk=0,walk_pose=0);q.wait(550)
     assert q.stroll.property("place")=="after"
     # Turned off, it goes back to its usual place.
@@ -467,16 +467,25 @@ def test_nothing_the_cat_does_paints_the_bar_again(bar):
 
 @pytest.mark.parametrize("height,scale",[(40,1),(55,1.3)])
 def test_no_cat_is_cut_by_the_edges_of_its_layer_when_it_dances(bar,height,scale):
+    from PyQt6.QtCore import QMetaObject
     from shell.servicios.teclado.gatos import available_cats
     q=_cat_bar(bar,1366,{"cat":scale},height=height);layer=q.find("jugoo-qt-bar-cat");cat=q.find("bar-keyboard-cat")
     assert layer.property("across")+layer.property("spare")==round(q.stroll.property("at"))
+    def edges():
+        image=layer.grabWindow();return image.width(),max(image.pixelColor(x,y).alpha() for x in (0,image.width()-1) for y in range(image.height()))
+    # Nor the smoke, when one takes over from another in the middle of a dance.
+    q.cat(source=cat_dir("kira").as_uri()+"/idle/1.svg");swap=q.find("keyboard-cat-swap");clock=q.find("cat-swap-clock")
+    clock.setProperty("paused",True)
+    for angle in (-5,5):
+        cat.setProperty("danceAngle",angle);cat.setProperty("bounce",1)
+        for t in range(150,720,30):
+            swap.setProperty("t",t);assert edges()[1]==0,(t,angle)
     for name in available_cats():
         own=cargar_gato(cat_dir(name));moves,ms=own.fluidos.get("bailar",(None,0))
-        q.cat(source=own.estados["bailar"][0].as_uri(),rig=moves.as_uri() if moves else "",rig_ms=ms);q.wait(500 if name==available_cats()[0] else 30)
+        q.cat(source=own.estados["bailar"][0].as_uri(),rig=moves.as_uri() if moves else "",rig_ms=ms);QMetaObject.invokeMethod(clock,"complete");q.wait(500 if name==available_cats()[0] else 30)
         for angle in (-5,5):
             cat.setProperty("danceAngle",angle);cat.setProperty("bounce",1);q.wait(20)
-            image=layer.grabWindow();side=[image.pixelColor(x,y).alpha() for x in (0,image.width()-1) for y in range(image.height())]
-            assert image.width()>51*scale+10 and max(side)==0,(name,angle)
+            width,side=edges();assert not swap.property("running") and width>51*scale+10 and side==0,(name,angle)
     q.close()
 
 

@@ -18,7 +18,7 @@ from ... import config as shell_config
 from ...eventbus import EventBus
 from .actividad import KEY_PRESS, KEY_RELEASE, KEY_RESET, KEYBOARD_ACTIVITY, KEYBOARD_LISTENER_STATUS, lado
 from .animacion import Animador
-from .gatos import CAMINAR, CARICIA, DESPEDIR, IDLE, PENSAR, SALUDAR, TECLEAR, VOLVER, available_cats, cargar_gato, cat_dir, zarpa
+from .gatos import CAMINAR, CARICIA, DESPEDIR, IDLE, PENSAR, SALUDAR, TECLEAR, VOLVER, available_cats, cargar_gato, cat_dir
 from .senales import AvisoDesbloqueo, AvisoSesion, CargaPagina
 from .vigia_ia import VigiaIA
 
@@ -92,7 +92,7 @@ class GatoTeclado:
 
     @property
     def pose(self) -> int:
-        """Los ms que tarda en transformarse, quieto, al empezar y al acabar el paseo."""
+        """Los ms que tarda en transformarse al empezar y al acabar el paseo."""
         return self.animador.pose
 
     @property
@@ -102,9 +102,9 @@ class GatoTeclado:
 
     @property
     def girado(self) -> bool:
-        """Ya mira hacia donde va. El primer cuadro aún se parece al de reposo y
-        girarlo se notaría; en el segundo, a media transformación, no."""
-        return bool(self.viaje) and (not self.pose or self.cuadro != self.gato.estados[CAMINAR][0])
+        """Ya mira hacia donde va. Los primeros cuadros aún se parecen al de reposo y
+        girarlos se notaría; en el penúltimo de la transformación (de 3, el segundo), no."""
+        return bool(self.viaje) and (not self.pose or self.cuadro not in self.gato.estados[CAMINAR][:max(1, self.gato.transicion - 2)])
 
     @property
     def minutos_paseo(self) -> tuple[int, int] | None:
@@ -314,12 +314,6 @@ class GatoTeclado:
         self._base = nombre
         self._faltan = self._rotacion[2]
         self._mostrar(cat_dir(nombre))
-
-    def recargar(self, nombre: str) -> None:
-        """Se acaba de generar este gato: si es el de base o el que se ve, sale ya entero."""
-        zarpa.cache_clear()
-        if nombre in (self._base, self.gato.carpeta.name):
-            self._mostrar(cat_dir(nombre))
 
     def configure_rotation(self, modo: object, minutos: object, pulsaciones: object) -> None:
         """Cambia de gato al azar cada ``minutos`` o cada ``pulsaciones``

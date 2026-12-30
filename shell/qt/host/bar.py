@@ -15,7 +15,7 @@ from datetime import datetime
 
 from gi.repository import GLib
 
-from ... import config, popup_spawn
+from ... import config
 from ...runtime_paths import xdg_data_dir
 from ...settings.widget_sizes import bar_height, widget_scales
 from ...controllers.stats import system_tooltip, temperature_fill
@@ -34,7 +34,7 @@ from ...servicios.multimedia.musica import suena_musica
 from ...servicios.red.network import network_bar_state
 from ...servicios.bluetooth.bluetooth import bluetooth_icon_name, bluetooth_visual_state, build_bluetooth_tooltip
 from ...servicios.escritorio.hyprland import WINDOW_ACTION_REQUESTED
-from ...servicios.teclado.gatos import zarpa
+from ...servicios.teclado.gatos import rayo, zarpa
 from ...servicios.energia.battery import battery_should_show, build_battery_tooltip
 from ..bridge.protocol import Message
 
@@ -95,8 +95,7 @@ class QtBarHost:
         self.monitor_name = ""
         self.monitor_origin = None
         if monitor is not None:
-            geo = monitor.get_geometry()
-            self.monitor_origin = (geo.x + geo.width // 2, geo.y + geo.height // 2)
+            self.monitor_origin = (monitor.x + monitor.width // 2, monitor.y + monitor.height // 2)
         self.retract = 0
         self.retract_keep_zone = False
         self.retract_ms = 0
@@ -128,7 +127,6 @@ class QtBarHost:
         self._subscriptions.append(("keyboard_cat_paws", self.paws_changed))
         for event, callback in self._subscriptions:
             self.bus.subscribe(event, callback)
-        popup_spawn.on_bar_popup = self.popup_opens
 
     def start(self):
         self._timer = GLib.timeout_add_seconds(1, self.tick)
@@ -136,7 +134,6 @@ class QtBarHost:
 
     def close(self):
         self._closed = True
-        popup_spawn.on_bar_popup = None
         self.menu.close()
         for source in (self._timer, self._source):
             if source:
@@ -252,7 +249,7 @@ class QtBarHost:
                 "falls": cat.gato.cae, "floor": 1 if cat.animador.otra else cat.gato.suelo, "tall": cat.gato.alto, "source": cat.cuadro.as_uri() if cat.cuadro else "",
                 "layers": cat.patas.as_uri() if cat.patas else "", "clap": cat.palmas, "lean": cat.gato.inclina, "reach": cat.gato.recorre,
                 "rig": cat.fluido[0].as_uri() if cat.fluido else "", "rig_ms": cat.fluido[1] if cat.fluido else 0,
-                "paw": zarpa(cat.gato.carpeta), "walk": cat.viaje, "walk_pose": cat.pose, "walk_turned": cat.girado,
+                "paw": zarpa(cat.gato.carpeta), "ray": rayo(cat.gato.carpeta), "walk": cat.viaje, "walk_pose": cat.pose, "walk_turned": cat.girado,
                 "walk_minutes": shortest, "walk_minutes_max": longest}
 
     def _cat_dances(self):
@@ -550,8 +547,8 @@ class QtBarHost:
                 if button == 3: shell.pinned_apps_controller.toggle_popup()
                 else: shell.toggle_radial_launcher_from_bar()
             elif key == "power":
-                if button == 3: shell.toggle_control_center()
-                else: shell.toggle_session()
+                if button == 1: shell.toggle_session()
+                elif button == 3: shell.toggle_phone_panel()
             elif key == "cat": shell.actualizador.lanzar()
             elif key == "cat_pet": shell.keyboard_cat.caricia()
             # Saved as the chosen one: Settings shows it and it is still there after a restart.
@@ -591,15 +588,6 @@ class QtBarHost:
             delta = payload.get("delta", 0)
             shell.tray_service.scroll(key[5:], delta, payload.get("orientation", 1))
         return {"ok": True}
-
-    def popup_opens(self, anchor, placement):
-        """A GTK popup opens under a bar block: the block's icon falls into it."""
-        rect = getattr(anchor, "_jugoo_qt_geometry", None)
-        key = next((key for key, widget in self._anchors.items()
-                    if rect and widget._jugoo_qt_geometry == rect), None)
-        if key is not None:
-            self.center._server.broadcast(Message(op="stage.fall", payload={
-                "target": key, "x": rect[0] + rect[2] // 2, "y": placement.y}))
 
     def tray_event(self, address, payload):
         shell = self.shell

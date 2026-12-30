@@ -85,9 +85,6 @@ def present_popup(window: Gtk.Window, *, fade: bool = True) -> None:
     Bar-spawned popups keep opacity at 1: Hyprland already plays ``popin 70%``
     from the spawn rule, and a GTK fade would hide that animation.
     """
-    from .ui.disintegrate_hide import cancel_disintegrate_hide
-
-    cancel_disintegrate_hide(window)
     _cancel_popup_fade(window)
     if window.get_visible():
         window.set_opacity(1.0)
@@ -112,7 +109,7 @@ def present_popup(window: Gtk.Window, *, fade: bool = True) -> None:
 
 
 def hide_popup(window: Gtk.Window) -> None:
-    """Hide a popup with disintegration (preferred) or a short opacity fade."""
+    """Hide a popup with a short opacity fade."""
     _cancel_popup_fade(window)
     from .window_identity import cancel_hyprland_popup_move
 
@@ -128,10 +125,6 @@ def hide_popup(window: Gtk.Window) -> None:
         window.set_opacity(1.0)
         return
 
-    from .ui.disintegrate_hide import disintegrate_hide
-
-    if disintegrate_hide(window, on_failure=lambda: _start_popup_fade_out(window)):
-        return
     _start_popup_fade_out(window)
 
 

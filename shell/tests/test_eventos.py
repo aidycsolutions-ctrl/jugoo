@@ -9,15 +9,13 @@ import threading
 from types import SimpleNamespace
 from unittest import mock
 
-import gi
 import pytest
 
-gi.require_version("Gtk", "3.0")
 from gi.repository import GLib
 
 from shell.eventbus import EventBus
 from shell.models import (
-    ActiveWindow, ApplicationsSnapshot, AudioSnapshot, HyprlandSnapshot, SystemVolumeState,
+    ActiveWindow, AudioSnapshot, HyprlandSnapshot, SystemVolumeState,
 )
 
 _SHELL = Path(__file__).resolve().parents[1]
@@ -105,7 +103,7 @@ def test_notifications_act_in_the_callback(monkeypatch, capsys) -> None:
     )
     toasts, assistant = mock.Mock(), mock.Mock()
     monkeypatch.setattr(notifications, "NotificationToastManager", lambda *_a, **_k: toasts)
-    monkeypatch.setattr(notifications, "AssistantPresenter", lambda *_a, **_k: assistant)
+    monkeypatch.setattr(notifications, "QtAssistant", lambda *_a, **_k: assistant)
     monkeypatch.setattr(GLib, "idle_add", lambda *_a: 0)  # the constructor looks once at the desktop
     real_bus, service = EventBus(), mock.Mock(paused=False)
     controller = notifications.NotificationsController(real_bus, service, mock.Mock(), mock.Mock())
@@ -129,61 +127,34 @@ def test_notifications_act_in_the_callback(monkeypatch, capsys) -> None:
 
 def test_the_audio_panel_and_the_volume_act_in_the_callback(bus, capsys) -> None:
     from shell.controllers.volume_osd import VolumeOsdController
-    from shell.controllers.workspace_interaction import WorkspaceInteractionController
+    from shell.qt.host.popups import QtWorkspacePopup
     from shell.servicios.audio.audio import AUDIO_CHANGED
 
     shell, audio = mock.Mock(), mock.Mock(snapshot=_volume(40))
     osd = VolumeOsdController(bus, audio, shell, hide_delay_ms=60_000)
     osd.start()
-    interaction = WorkspaceInteractionController.__new__(WorkspaceInteractionController)
-    panel = mock.Mock(workspace_id=2)
-    interaction._panel = SimpleNamespace(maybe=panel)
-    bus.subscribe(AUDIO_CHANGED, interaction._sync_panel_audio)
+    host = mock.Mock(_show_generation=1)
+    host.showing.return_value = True
+    bus.subscribe(AUDIO_CHANGED, QtWorkspacePopup(host, audio).changed)
     changed = _volume(55)
     _emit(bus, capsys, AUDIO_CHANGED, changed)
     assert shell.qt_center.publish_volume_osd.call_args.args[0]["percent"] == 55
-    panel.sync_audio.assert_called_once_with(changed.get_workspace_audio(2), changed)
+    assert host._server.broadcast.call_args.args[0].op == "popup.changed"
     osd.close()
 
 
 def test_media_mode_acts_in_the_callback(bus, capsys) -> None:
-    from shell.controllers.media import MediaController
+    from shell.qt.host.popups import QtMediaPopup
     from shell.servicios.multimedia.media import MEDIA_DISPLAY_MODE_CHANGED
 
-    service, popup = mock.Mock(), mock.Mock()
-    controller = MediaController(bus, service, mock.Mock(), mock.Mock())
-    _emit(bus, capsys, MEDIA_DISPLAY_MODE_CHANGED, "player")  # no popup yet
-    controller._popup = SimpleNamespace(maybe=popup)
+    host = mock.Mock(_show_generation=1)
+    bus.subscribe(MEDIA_DISPLAY_MODE_CHANGED, QtMediaPopup(host, mock.Mock(snapshot=mock.Mock(active=None, players=()))).changed)
+    host.showing.return_value = False  # closed: nobody to tell
     _emit(bus, capsys, MEDIA_DISPLAY_MODE_CHANGED, "player")
-    popup.refresh.assert_called_once_with(service.snapshot)
-
-
-def test_network_and_bluetooth_act_in_the_callback(bus, capsys) -> None:
-    from shell.controllers.control_center import ControlCenterController
-    from shell.servicios.bluetooth.bluetooth import BLUETOOTH_CHANGED
-    from shell.servicios.red.network import NETWORK_CHANGED
-
-    controller = ControlCenterController.__new__(ControlCenterController)
-    popup = mock.Mock()
-    controller._full_center, controller._phone_panel = SimpleNamespace(maybe=popup), SimpleNamespace(maybe=None)
-    for event in (NETWORK_CHANGED, BLUETOOTH_CHANGED):
-        bus.subscribe(event, controller._on_state_changed)
-        _emit(bus, capsys, event)
-    assert popup.refresh.call_count == 2
-
-
-def test_pinned_apps_act_in_the_callback(bus, capsys) -> None:
-    from shell.controllers.pinned_apps import PinnedAppsController
-
-    controller = PinnedAppsController.__new__(PinnedAppsController)
-    controller._open, controller._snapshot = True, ApplicationsSnapshot(applications=(), pinned_ids=("a",))
-    controller.close_popup, controller._apply_runtime = mock.Mock(), mock.Mock()
-    bus.subscribe("windows", controller._on_windows_changed)
-    bus.subscribe("apps", controller._on_applications_changed)
-    _emit(bus, capsys, "windows")
-    controller._apply_runtime.assert_called_once()
-    _emit(bus, capsys, "apps", ApplicationsSnapshot(applications=(), pinned_ids=()))
-    controller.close_popup.assert_called_once()
+    host._server.broadcast.assert_not_called()
+    host.showing.return_value = True
+    _emit(bus, capsys, MEDIA_DISPLAY_MODE_CHANGED, "player")
+    host._server.broadcast.assert_called_once()
 
 
 def test_the_tasks_panel_opens_in_the_callback(bus, capsys) -> None:

@@ -11,7 +11,7 @@ from gi.repository import Gdk, Gtk, Pango
 
 from ...models import PHONE_PAIR_REQUESTED, PhoneDevice, PhoneSnapshot
 from ...servicios.movil.kdeconnect import PhoneService, phone_icon_name, phone_status_label
-from ...ui import ShellModule
+from ...ui.module import ShellModule
 
 _URL_PREFIXES = ("http://", "https://", "mailto:", "geo:", "tel:")
 

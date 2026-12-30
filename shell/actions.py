@@ -2,7 +2,7 @@
 
 Hyprland (or any client) invokes the unique Gio.Application ``com.jugoo.Shell``.
 The primary instance dispatches into existing ``ShellApplication`` methods — no
-second GTK shell, no parallel EventBus.
+second shell, no parallel EventBus.
 
 Preferred CLI::
 
@@ -117,7 +117,7 @@ ACTIONS: tuple[ShellAction, ...] = (
     ),
     ShellAction(
         "settings",
-        "Open Settings (also reachable from Search / Control Center)",
+        "Open Settings (also reachable from Search)",
         legacy_flags=("--toggle-settings",),
         recommend_global_bind=False,
     ),
@@ -125,11 +125,6 @@ ACTIONS: tuple[ShellAction, ...] = (
         "qt-center",
         "Toggle the Qt/QML central menu (alias of launcher)",
         recommend_global_bind=False,
-    ),
-    ShellAction(
-        "control-center",
-        "Toggle full control center",
-        legacy_flags=("--toggle-control-center",),
     ),
     ShellAction(
         "notifications",
@@ -386,7 +381,6 @@ def dispatch_action(
         "media": lambda: shell.toggle_media_popup(),
         "settings": lambda: shell.toggle_settings(),
         "qt-center": lambda: shell.toggle_qt_center(),
-        "control-center": lambda: shell.toggle_control_center(),
         "notifications": lambda: shell.toggle_notifications(),
         "wifi": lambda: shell.control_center_controller.toggle_network_panel(),
         "bluetooth": lambda: shell.control_center_controller.toggle_bluetooth_panel(),

@@ -42,7 +42,7 @@ def collect_inherited_children() -> None:
     """Let GLib reap the children this process already had when it started.
 
     ``ShellApplication.restart_shell`` uses ``execv``, which keeps the PID: the
-    old Qt and GTK's image loaders are still ours, but the objects that would
+    old Qt and the image loaders are still ours, but the objects that would
     have waited for them are gone. Call before starting any process of our own.
     """
     from gi.repository import GLib

@@ -11,6 +11,10 @@ from typing import Any, Mapping
 
 PROTOCOL_VERSION = 1
 
+# Windows under a block of the bar. The popups share one channel (host/popups.py).
+POPUP_VIEWS = frozenset({"clock", "memory", "pinned", "ask", "media", "workspace"})
+PANEL_VIEWS = POPUP_VIEWS | {"network", "bluetooth", "power", "tasks", "weather"}
+
 # Client → server (or bidirectional control).
 KNOWN_OPS = frozenset(
     {
@@ -36,7 +40,7 @@ KNOWN_OPS = frozenset(
         "settings.keyboard_access",
         "settings.pick_image",
         "settings.pick_file",
-        "settings.pick_sound",
+        "chooser.open",
         "settings.preview_sound",
         "night_mode.status",
         "sddm.action",
@@ -67,6 +71,7 @@ KNOWN_OPS = frozenset(
         "notifications.resize",
         "notifications.toasts",
         "volume.osd",
+        "assistant.changed",
         "panel.resize",
         "power.snapshot",
         "power.event",
@@ -89,6 +94,8 @@ KNOWN_OPS = frozenset(
         "weather.snapshot",
         "weather.action",
         "weather.changed",
+        "popup.changed",
+        "popup.action",
         "crono.toggle",
         "crono.finished",
         "crono.watch",
@@ -100,7 +107,6 @@ KNOWN_OPS = frozenset(
         "bar.paws",
         "bar.menu",
         "bar.event",
-        "stage.fall",
         "radial.state",
         "radial.event",
         "shot.state",
@@ -142,7 +148,7 @@ PRINTER_ACTIONS = frozenset({
     "apply_catalog", "import_catalog", "publish", "share_local",
 })
 _TASK_ACTIONS = frozenset({"view", "toggle", "delete", "snooze", "save", "sync", "login", "logout"})
-_SHOW_VIEWS = frozenset({"search", "settings", "clipboard", "emoji", "notifications", "network", "bluetooth", "power", "tasks", "steam", "notes", "weather"})
+_SHOW_VIEWS = PANEL_VIEWS | {"search", "settings", "clipboard", "emoji", "notifications", "steam", "notes"}
 
 
 class BridgeError(ValueError):
@@ -222,6 +228,12 @@ def validate_message(data: Mapping[str, Any]) -> None:
     _validate_payload(op, payload)
 
 
+def _check_file_path(op: str, payload: Mapping[str, Any]) -> None:
+    path = payload.get("path")
+    if not isinstance(path, str) or not path.startswith("/") or len(path) > 4096:
+        raise BridgeError(f"{op}.path must be an absolute path")
+
+
 def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
     if op == "notes.action":
         if type(payload.get("session")) is not int or payload.get("kind") not in {"create", "save", "delete", "detach", "float_close", "float_save"}:
@@ -251,7 +263,7 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
             raise BridgeError("invalid Steam alternative")
         return
     if op == "panel.resize":
-        if payload.get("view") not in {"network", "bluetooth", "power", "tasks", "weather"}:
+        if payload.get("view") not in PANEL_VIEWS:
             raise BridgeError("invalid panel resize view")
         if type(payload.get("session")) is not int or type(payload.get("height")) is not int or not 100 <= payload["height"] <= 2000:
             raise BridgeError("invalid panel resize geometry")
@@ -296,6 +308,8 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
             address = payload.get("address")
             if not isinstance(address, str) or len(address) != 17 or any(len(part) != 2 or any(c not in "0123456789abcdefABCDEF" for c in part) for part in address.split(":")) or len(address.split(":")) != 6:
                 raise BridgeError("invalid bluetooth address")
+        if kind == "send":
+            _check_file_path(op, payload)
         if kind in {"accept_pairing", "reject_pairing", "accept_incoming", "reject_incoming", "cancel_transfer"}:
             if not isinstance(payload.get("token"), str) or not 1 <= len(payload["token"]) <= 64:
                 raise BridgeError("bluetooth request token is required")
@@ -303,6 +317,16 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
             raise BridgeError("invalid bluetooth PIN")
         if "passkey" in payload and (type(payload["passkey"]) is not int or not 0 <= payload["passkey"] <= 999999):
             raise BridgeError("invalid bluetooth passkey")
+        return
+    if op == "popup.action":
+        if type(payload.get("session")) is not int or payload.get("view") not in POPUP_VIEWS:
+            raise BridgeError("invalid popup action")
+        for key, limit in (("kind", 32), ("id", 200), ("other", 200), ("date", 10), ("text", 4000)):
+            if key in payload and (not isinstance(payload[key], str) or len(payload[key]) > limit):
+                raise BridgeError(f"invalid popup {key}")
+        value = payload.get("value", 0)
+        if type(value) not in (int, float) or not 0 <= value <= 1:
+            raise BridgeError("invalid popup value")
         return
     if op == "weather.action":
         if type(payload.get("session")) is not int or payload.get("kind") not in {"settings"}:
@@ -552,17 +576,21 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
             raise BridgeError("settings.veto_cat.name must be a non-empty string")
         return
 
-    if op == "settings.pick_image":
+    if op in {"settings.pick_image", "settings.pick_file"}:
         key = payload.get("key")
-        if not isinstance(key, str) or not key.strip():
+        if op == "settings.pick_image" and (not isinstance(key, str) or not key.strip()):
             raise BridgeError("settings.pick_image.key must be a non-empty string")
+        _check_file_path(op, payload)
         return
 
-    if op in {"settings.pick_sound", "settings.preview_sound"}:
+    if op == "chooser.open":
+        if type(payload.get("open")) is not bool:
+            raise BridgeError("chooser.open.open must be a bool")
+        return
+
+    if op == "settings.preview_sound":
         if payload.get("key") not in {"multimedia.notification_sound_path", "multimedia.startup_sound_path"}:
             raise BridgeError(f"{op}.key must be a sound setting")
-        if not isinstance(payload.get("title", ""), str):
-            raise BridgeError(f"{op}.title must be a string")
         return
 
     if op == "printers.action":
@@ -578,11 +606,6 @@ def _validate_payload(op: str, payload: Mapping[str, Any]) -> None:
     if op == "sddm.action":
         if payload.get("kind") not in {"status", "apply", "restore"}:
             raise BridgeError("sddm.action.kind must be status, apply or restore")
-        return
-
-    if op == "settings.pick_file":
-        if not isinstance(payload.get("title", ""), str):
-            raise BridgeError("settings.pick_file.title must be a string")
         return
 
     if op in {"shortcuts.add", "shortcuts.update", "shortcuts.remove"}:

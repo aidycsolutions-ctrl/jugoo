@@ -7,7 +7,6 @@ from unittest import mock
 
 from shell.widgets.aplicaciones.radial_layout import radial_layout
 from shell.models import ApplicationsSnapshot, DesktopApplication
-from shell.eventbus import EventBus
 
 _OUTPUTS_AND_COUNTS = (
     ((1920, 1080), (1, 2, 3, 4, 6, 8, 12, 13, 16, 20, 24, 25, 32, 48, 64)),
@@ -197,43 +196,6 @@ class RadialLayoutTests(unittest.TestCase):
         self.assertEqual(layout.center_x, 100)
         self.assertEqual(layout.center_y, 36)
 
-    def test_pinned_manager_builds_its_buttons_only_when_opened(self) -> None:
-        import gi
-
-        gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk
-
-        if not Gtk.init_check()[0]:
-            self.skipTest("GTK display unavailable")
-        from shell.controllers.pinned_apps import PinnedAppsController
-        from shell.window_identity import BarAnchor
-
-        def snapshot(name: str, *pinned: str) -> ApplicationsSnapshot:
-            firefox = DesktopApplication(id="firefox", name=name, icon="firefox")
-            editor = DesktopApplication(id="editor", name="Editor", icon="accessories-text-editor")
-            return ApplicationsSnapshot(applications=(firefox, editor), pinned_ids=pinned)
-
-        applications = SimpleNamespace(snapshot=snapshot("Firefox"))
-        bus = EventBus()
-        manager = PinnedAppsController(
-            bus, applications, SimpleNamespace(snapshot=None), BarAnchor(),
-            SimpleNamespace(event_bus=bus, get_application=lambda: None),
-        )
-        manager.toggle_popup()  # nothing pinned: it does not open
-        self.assertIsNone(manager._popup.maybe)
-        applications.snapshot = snapshot("Firefox", "firefox", "editor")
-        popup = mock.Mock()
-        with mock.patch("shell.controllers.pinned_apps.PinnedAppsOverflowPopup", return_value=popup):
-            manager.toggle_popup()
-        popup.open_for.assert_called_once()
-        self.assertEqual(set(manager._buttons), {"firefox", "editor"})
-        manager._apply_snapshot(snapshot("Firefox Nightly", "firefox"))
-        self.assertEqual(set(manager._buttons), {"firefox"})
-        self.assertEqual(manager._buttons["firefox"].get_tooltip_text(), "Firefox Nightly")
-        manager.toggle_popup()
-        popup.close_popup.assert_called_once()
-        self.assertFalse(manager._open)
-
     def test_invalid_geometry_is_rejected(self) -> None:
         for args in ((-1, 800, 600), (1, 0, 600), (1, 800, 0)):
             with self.subTest(args=args), self.assertRaises(ValueError):
@@ -243,22 +205,11 @@ class RadialLayoutTests(unittest.TestCase):
 
 
     def test_shell_routes_focused_and_cursor_monitors_to_shared_controller(self) -> None:
-        import gi
-
-        gi.require_version("Gdk", "3.0")
-        gi.require_version("Gtk", "3.0")
-        from gi.repository import Gdk, Gtk
-
-        if not Gtk.init_check()[0]:
-            self.skipTest("GTK display unavailable")
-        display = Gdk.Display.get_default()
-        if display is None or display.get_n_monitors() == 0:
-            self.skipTest("GDK monitor unavailable")
         from shell import app as shell_app
         from shell.window_identity import MonitorRect
 
-        monitor = display.get_monitor(0)
-        geometry = monitor.get_geometry()
+        focused = MonitorRect(x=0, y=0, width=1920, height=1080, focused=True)
+        other = MonitorRect(x=1920, y=0, width=1280, height=1024)
         calls: list[tuple[object, tuple[float, float] | None]] = []
 
         class ApplicationsController:
@@ -288,36 +239,18 @@ class RadialLayoutTests(unittest.TestCase):
             control_center_controller=OverlayController(),
             settings_controller=OverlayController(),
         )
-        cursor = (geometry.x + 37, geometry.y + 79)
-        with mock.patch.object(
-            shell_app,
-            "hyprland_cursor_position",
-            return_value=cursor,
+        for cursor, at_cursor, expected in (
+            ((1957, 79), True, (other, (37, 79))),
+            ((1957, 79), False, (focused, None)),
+            (None, True, (focused, None)),
         ):
-            shell_app.ShellApplication._toggle_radial_launcher(
-                shell,
-                at_cursor=True,
-            )
-        self.assertEqual(calls, [(monitor, (37, 79))])
-
-        calls.clear()
-        focused_monitor = MonitorRect(
-            x=geometry.x,
-            y=geometry.y,
-            width=geometry.width,
-            height=geometry.height,
-            focused=True,
-        )
-        with mock.patch.object(
-            shell_app,
-            "query_hyprland_monitors",
-            return_value=(focused_monitor,),
-        ):
-            shell_app.ShellApplication._toggle_radial_launcher(
-                shell,
-                at_cursor=False,
-            )
-        self.assertEqual(calls, [(monitor, None)])
+            calls.clear()
+            with (
+                mock.patch.object(shell_app, "hyprland_cursor_position", return_value=cursor),
+                mock.patch.object(shell_app, "query_hyprland_monitors", return_value=(focused, other)),
+            ):
+                shell_app.ShellApplication._toggle_radial_launcher(shell, at_cursor=at_cursor)
+            self.assertEqual(calls, [expected])
 
 
 if __name__ == "__main__":

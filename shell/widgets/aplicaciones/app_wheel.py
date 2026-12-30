@@ -22,13 +22,8 @@ from gi.repository import Gdk, Gtk, GtkLayerShell, Pango
 from ...identity import TITLE_APP_WHEEL
 from ...icons import add_user_icon_search_paths
 from ...models import DesktopApplication
-from ...window_identity import (
-    MonitorRect,
-    configure_interactive_popup,
-    configure_toplevel,
-    monitor_containing_point,
-    register_shell_popup,
-)
+from ...gtk_windows import configure_interactive_popup, configure_toplevel, register_shell_popup
+from ...window_identity import MonitorRect, monitor_containing_point
 from .app_wheel_layout import (
     APP_WHEEL_ITEM_SIZE,
     APP_WHEEL_MAX_ITEMS,

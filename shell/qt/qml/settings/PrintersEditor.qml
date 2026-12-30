@@ -21,12 +21,9 @@ ColumnLayout {
             info = JSON.parse(raw)
     }
     function pickCatalog() {
-        var raw = CenterApi.pickFile("Elegir catálogo de impresoras AidyCOS (shared-printers.json)")
-        if (!raw)
-            return
-        var picked = JSON.parse(raw)
-        if (picked.path)
-            run("import_catalog", { path: picked.path })
+        CenterApi.chooseFile("Elegir catálogo de impresoras AidyCOS (shared-printers.json)", "", function(path) {
+            run("import_catalog", { path: path })
+        })
     }
 
     Component.onCompleted: run("status")

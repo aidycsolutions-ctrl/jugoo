@@ -1,7 +1,8 @@
-"""GTK-side controller: socket server + process lifecycle + service handlers."""
+"""Host-side controller: socket server + process lifecycle + service handlers."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Callable
 
 from ...eventbus import EventBus
@@ -25,7 +26,7 @@ from ...servicios.portapapeles.servicio import CLIPBOARD_CHANGED, ClipboardServi
 from ...servicios.red.network import NETWORK_CHANGED
 from ...settings.manager import SETTINGS_CHANGED, SettingsManager
 from ...ui.theme import THEME_CHANGED
-from ..bridge.protocol import Message
+from ..bridge.protocol import PANEL_VIEWS, POPUP_VIEWS, Message
 from ..bridge.serialize import (
     serialize_apps_snapshot,
     serialize_clipboard_snapshot,
@@ -48,8 +49,6 @@ except ImportError:  # pragma: no cover — host always has GI in the shell
 _SHOW_RETRY_MS = 50
 _SHOW_RETRY_MAX = 40
 _NOTIFICATIONS_PUSH_COALESCE_MS = 40
-# Control panels anchored under a bar button; each is ``self.<view>``.
-_ANCHORED_PANELS = frozenset({"network", "bluetooth", "power", "tasks", "weather"})
 
 
 class QtCenterHost:
@@ -115,6 +114,9 @@ class QtCenterHost:
         self.orbit = None  # QtOrbita, bound by the shell (needs Hyprland)
         self.shot = None  # QtCaptura, bound by the shell (needs notifications)
         self.weather = None  # QtWeatherPanel, bound by the shell (needs ServicioClima)
+        # The popups (host/popups.py), bound by the shell.
+        self.clock = self.memory = self.pinned = self.ask = self.media = self.workspace = None
+        self.assistant = None  # QtAssistant, bound by the shell (needs notifications)
         self._native_dialog_open = False
         self._outside_dismiss_epoch = 0
         self._volume_osd_payload: dict[str, Any] = {"visible": False}
@@ -280,6 +282,10 @@ class QtCenterHost:
             if self.weather is None:
                 return
             self._weather_anchor = dict(anchor or {})
+        if view in POPUP_VIEWS:
+            if getattr(self, view) is None:
+                return
+            setattr(self, f"_{view}_anchor", dict(anchor or {}))
         if view == "network":
             self._network_anchor = dict(anchor or {})
             if self.network.service is not None:
@@ -324,6 +330,8 @@ class QtCenterHost:
 
         if self._current_view in {"steam", "notes"}:
             return ()  # Fullscreen layers: they see clicks outside by themselves.
+        if self._current_view in POPUP_VIEWS:
+            return ()  # Only known by the geometry of their panel.
         if self._current_view == "notifications":
             return (TITLE_QT_NOTIFICATIONS, TITLE_QT_NOTIFICATION_DECK) if self._open_group_ids else (TITLE_QT_NOTIFICATIONS,)
         if self._current_view == "power":
@@ -369,7 +377,7 @@ class QtCenterHost:
         epoch = getattr(self, "_outside_dismiss_epoch", 0)
         view = self._current_view
         titles = self._visible_card_titles()
-        anchor = dict((getattr(self, "_" + view + "_anchor", None) if view in _ANCHORED_PANELS else self._notifications_anchor) or {})
+        anchor = dict((getattr(self, "_" + view + "_anchor", None) if view in PANEL_VIEWS else self._notifications_anchor) or {})
         deck_open = bool(self._open_group_ids)
 
         def probe() -> None:
@@ -384,17 +392,17 @@ class QtCenterHost:
                 if notification_point_inside(point, anchor, deck_open):
                     return
             else:
-                if view in _ANCHORED_PANELS and (anchor.get("x", 0) <= point[0] < anchor.get("x", 0) + anchor.get("width", 0)
+                if view in PANEL_VIEWS and (anchor.get("x", 0) <= point[0] < anchor.get("x", 0) + anchor.get("width", 0)
                         and anchor.get("y", 0) <= point[1] < anchor.get("y", 0) + anchor.get("height", 0)):
                     return
                 from ...identity import qt_compositor_title
-                from ...ui.disintegrate_hide import _client_global_rect
-                panel = getattr(self, view, None) if view in _ANCHORED_PANELS else None
+                from ...window_identity import client_rect
+                panel = getattr(self, view, None) if view in PANEL_VIEWS else None
                 if panel is not None and panel.geometry:
                     rects = [tuple(panel.geometry[key] for key in ("x", "y", "width", "height"))]
                 else:
-                    rects = [_client_global_rect(qt_compositor_title(title))
-                             or _client_global_rect(title) for title in titles]
+                    rects = [client_rect(qt_compositor_title(title))
+                             or client_rect(title) for title in titles]
                 # Missing geometry during map/unmap is not an outside click.
                 if not rects or any(rect is None for rect in rects):
                     return
@@ -430,10 +438,11 @@ class QtCenterHost:
                 self._place_notifications_popup(payload.get("anchor"))
                 if self._notifications_anchor:
                     payload["anchor"] = dict(self._notifications_anchor)
-            if view in _ANCHORED_PANELS:
+            if view in PANEL_VIEWS:
                 panel = getattr(self, view)
                 payload["anchor"] = panel.place(payload.get("anchor"))
-                self._server.broadcast(Message(op=view + ".changed", payload=panel.snapshot()))
+                op = "popup.changed" if view in POPUP_VIEWS else view + ".changed"
+                self._server.broadcast(Message(op=op, payload=panel.snapshot()))
             if view == "notes":
                 self._server.broadcast(Message(op="notes.changed", payload=self.notes.snapshot()))
             if view == "steam":
@@ -517,6 +526,10 @@ class QtCenterHost:
                 return {"ok": False, "error": "Clima no disponible"}
             return self.weather.handle(payload)
 
+        if op == "popup.action":
+            popup = getattr(self, payload["view"])
+            return popup.handle(payload) if popup is not None else {"ok": False, "error": "No disponible"}
+
         if op == "crono.watch":
             if self.crono is not None:
                 self.crono.watching = payload["on"]
@@ -557,6 +570,7 @@ class QtCenterHost:
             return self.radial.handle(payload)
 
         if op == "hello":
+            self._native_dialog_open = False  # the chooser went with the process that had it
             if getattr(self, "shot", None) is not None:
                 self.shot.reset()
             if getattr(self, "orbit", None) is not None:
@@ -570,11 +584,11 @@ class QtCenterHost:
                 self._pending_show = None
                 if self._current_view == "notifications":
                     self._place_notifications_popup(pending.get("anchor"))
-                if self._current_view in _ANCHORED_PANELS:
+                if self._current_view in PANEL_VIEWS:
                     pending["anchor"] = getattr(self, self._current_view).place(pending.get("anchor"))
             elif self._visible:
                 state["pending_show"] = {"view": self._current_view}
-                if self._current_view in _ANCHORED_PANELS:
+                if self._current_view in PANEL_VIEWS:
                     state["pending_show"]["anchor"] = getattr(self, self._current_view).place(getattr(self, "_" + self._current_view + "_anchor"))
             return {"op": "hello.ok", **state}
 
@@ -668,11 +682,15 @@ class QtCenterHost:
         if op == "settings.keyboard_access":
             return self._grant_keyboard_access()
 
-        if op == "settings.pick_image":
-            return self._pick_image(str(payload["key"]), str(payload.get("title") or ""))
+        if op == "chooser.open":
+            self._chooser_open(payload["open"])
+            return {"ok": True}
 
-        if op == "settings.pick_sound":
-            return self._pick_sound(str(payload["key"]), str(payload.get("title") or ""))
+        if op in {"settings.pick_image", "settings.pick_file"} and not Path(payload["path"]).is_file():
+            return {"ok": False, "error": "Ese archivo ya no está"}
+
+        if op == "settings.pick_image":
+            return self._pick_image(str(payload["key"]), Path(payload["path"]))
 
         if op == "settings.preview_sound":
             return self._preview_sound(str(payload["key"]))
@@ -688,7 +706,7 @@ class QtCenterHost:
             return self.printers.run(str(payload["kind"]), dict(payload))
 
         if op == "settings.pick_file":
-            return self._pick_file(str(payload.get("title") or ""))
+            return self._pick_file(Path(payload["path"]))
 
         if op == "shortcuts.snapshot":
             from ...servicios.atajos.manager import list_user_app_shortcuts
@@ -821,6 +839,8 @@ class QtCenterHost:
             return {"ok": True}
 
         if op == "notifications.toast_event":
+            if self.assistant is not None and self.assistant.handle_event(payload):
+                return {"ok": True}
             if self._toast_manager is not None:
                 self._toast_manager.handle_event(payload)
             return {"ok": True}
@@ -967,6 +987,11 @@ class QtCenterHost:
             self.start_if_needed()
         self._server.broadcast(Message(op="volume.osd", payload=self._volume_osd_payload))
 
+    def publish_assistant(self, payload: dict[str, Any]) -> None:
+        if payload["visible"]:
+            self.start_if_needed()
+        self._server.broadcast(Message(op="assistant.changed", payload=payload))
+
     def publish_toasts(self, payload: dict[str, Any]) -> None:
         if not self._enabled:
             return
@@ -1037,7 +1062,7 @@ class QtCenterHost:
     def _place_notifications_popup(self, anchor: object = None) -> None:
         """Pin the Qt notifications window under the bell.
 
-        Same path as GTK bar popups: write ``popup-spawn.json`` with the
+        Write ``popup-spawn.json`` with the
         **exact** Hyprland title (including `` — Jugoo Qt Center``) *before*
         map, then retry move by address after map. Does not change Hyprland Lua.
         """
@@ -1219,10 +1244,12 @@ class QtCenterHost:
             "power": self.power.snapshot() if getattr(self, "power", None) else {},
             "tasks": self.tasks.snapshot() if getattr(self, "tasks", None) else {},
             "weather": self.weather.snapshot() if getattr(self, "weather", None) else {},
+            "popup": getattr(self, self._current_view).snapshot() if self._visible and self._current_view in POPUP_VIEWS else {},
             "bluetooth": self.bluetooth.snapshot() if getattr(self, "bluetooth", None) else {},
             "notes": self.notes.snapshot() if getattr(self, "notes", None) else {},
             "steam": self.steam.snapshot() if getattr(self, "steam", None) else {},
             "network": self.network.snapshot() if getattr(self, "network", None) else {},
+            "assistant": self.assistant.payload() if getattr(self, "assistant", None) else {"visible": False},
             "volume_osd": getattr(self, "_volume_osd_payload", {"visible": False}),
             "bar": self.bar.snapshot() if getattr(self, "bar", None) else {"enabled": False},
             "bar_menu": self.bar.menu.snapshot() if getattr(self, "bar", None) else {"visible": False},
@@ -1312,36 +1339,17 @@ class QtCenterHost:
         except (UserAppShortcutError, OSError, ValueError) as error:
             return {"ok": False, "error": str(error)}
 
-    def _pick_file(self, title: str) -> dict[str, Any]:
-        """Any file (scripts, binaries…); returns its path and a command that runs it."""
+    def _chooser_open(self, is_open: bool) -> None:
+        """Clicks in the file chooser do not close the window that asked for it."""
+        self._native_dialog_open = is_open
+        self._outside_dismiss_epoch += 1
+
+    @staticmethod
+    def _pick_file(path: Path) -> dict[str, Any]:
+        """Any file (scripts, binaries…): a command that runs it."""
         from ...servicios.sesion.aplicaciones_inicio import command_for_file
-        from ...ui.image_files import choose_file_path
 
-        self._outside_dismiss_epoch = getattr(self, "_outside_dismiss_epoch", 0) + 1
-        self._native_dialog_open = True
-        try:
-            chosen = choose_file_path(None, title=title or "Seleccionar archivo")
-        finally:
-            self._native_dialog_open = False
-            self._outside_dismiss_epoch += 1
-        if chosen is None:
-            return {"ok": False, "cancelled": True}
-        return {"ok": True, "path": str(chosen), "name": chosen.name, "command": command_for_file(chosen)}
-
-    def _pick_sound(self, key: str, title: str) -> dict[str, Any]:
-        from ...ui.image_files import choose_audio_path
-
-        self._outside_dismiss_epoch = getattr(self, "_outside_dismiss_epoch", 0) + 1
-        self._native_dialog_open = True
-        try:
-            chosen = choose_audio_path(None, title=title or "Seleccionar sonido")
-        finally:
-            self._native_dialog_open = False
-            self._outside_dismiss_epoch += 1
-        if chosen is None:
-            return {"ok": False, "cancelled": True}
-        changed = self._settings.set(key, str(chosen))
-        return {"ok": True, "changed": changed, "path": str(chosen)}
+        return {"ok": True, "path": str(path), "name": path.name, "command": command_for_file(path)}
 
     def _preview_sound(self, key: str) -> dict[str, Any]:
         from ...servicios.audio.sonidos import SoundPreview
@@ -1381,19 +1389,9 @@ class QtCenterHost:
         threading.Thread(target=run, name="jugoo-keyboard-access", daemon=True).start()
         return {"ok": True}
 
-    def _pick_image(self, key: str, title: str) -> dict[str, Any]:
-        from ...ui.image_files import choose_image_path
+    def _pick_image(self, key: str, chosen: Path) -> dict[str, Any]:
         from ...ui.profile_images import install_profile_image, is_profile_image_setting
 
-        self._outside_dismiss_epoch = getattr(self, "_outside_dismiss_epoch", 0) + 1
-        self._native_dialog_open = True
-        try:
-            chosen = choose_image_path(None, title=title or "Seleccionar imagen")
-        finally:
-            self._native_dialog_open = False
-            self._outside_dismiss_epoch += 1
-        if chosen is None:
-            return {"ok": False, "cancelled": True}
         value_path = chosen
         if is_profile_image_setting(key):
             try:

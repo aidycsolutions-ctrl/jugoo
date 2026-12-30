@@ -188,7 +188,7 @@ hl.window_rule({
 -- about a monitor, it animates itself.
 hl.layer_rule({
     name = "SHELL-QT-VOLUME-OSD",
-    match = { namespace = "^shell-(volume-osd|monitor-confirm)$" },
+    match = { namespace = "^shell-(volume-osd|monitor-confirm|assistant)$" },
     no_anim = true,
 })
 
@@ -220,7 +220,7 @@ hl.layer_rule({
 -- The same without blur, and the layer where the bar icons jump.
 hl.layer_rule({
     name = "SHELL-QT-STAGE",
-    match = { namespace = "^shell-qt-(stage|space|panel-(tasks|weather))$" },
+    match = { namespace = "^shell-qt-(stage|space|panel-(tasks|weather|clock|memory|pinned|ask|media|workspace))$" },
     no_anim = true,
 })
 

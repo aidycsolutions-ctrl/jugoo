@@ -1,80 +1,37 @@
-"""Bar panel popups: single-section views and the full control center."""
+"""The Qt panels that hang from the bar: network, bluetooth, tasks, power, weather and the popups."""
 
 from __future__ import annotations
 
 from typing import Mapping
 
-import gi
-
-gi.require_version("Gtk", "3.0")
-
 from ..eventbus import EventBus
 from ..popup_handle import PopupHandle, PopupOutsideDismiss
-from ..servicios.bluetooth.bluetooth import BLUETOOTH_CHANGED, BluetoothService
+from ..qt.bridge.protocol import PANEL_VIEWS
 from ..servicios.movil.kdeconnect import PHONE_CHANGED, PhoneService
 from ..servicios.movil.remoto.servidor import REMOTE_CHANGED, RemoteControlService
-from ..servicios.red.network import NETWORK_CHANGED, NetworkService
-from ..widgets.centro_control.popup import ControlCenterPopup
-from ..widgets.centro_control.views import ControlCenterView
+from ..widgets.centro_control.popup import PhonePanel
 from ..window_identity import BarAnchor, anchor_button_geometry
 
 
 class ControlCenterController:
-    """Opens section-specific panels and the full control center from the bar."""
-
-    def __init__(
-        self,
-        event_bus: EventBus,
-        network_service: NetworkService,
-        bluetooth_service: BluetoothService,
-        anchors: Mapping[str, BarAnchor],
-        shell_window: object,
-        *,
-        phone_service: PhoneService | None = None,
-        remote_service: RemoteControlService | None = None,
-    ) -> None:
-        self._event_bus = event_bus
+    def __init__(self, anchors: Mapping[str, BarAnchor], shell_window: object, event_bus: EventBus,
+                 phone_service: PhoneService, remote_service: RemoteControlService) -> None:
         self._anchors = anchors
         self._shell_window = shell_window
+        # AidyCOS: phone (KDE Connect) + remote control stay in a GTK panel.
         self._outside_click = PopupOutsideDismiss()
-        self._full_center = PopupHandle(
-            lambda: ControlCenterPopup(
-                shell_window,
-                network_service,
-                bluetooth_service,
-                view=ControlCenterView.FULL,
-                phone_service=phone_service,
-                remote_service=remote_service,
-            ),
-        )
-        self._phone_panel = PopupHandle(
-            lambda: ControlCenterPopup(
-                shell_window,
-                network_service,
-                bluetooth_service,
-                view=ControlCenterView.PHONE,
-                phone_service=phone_service,
-                remote_service=remote_service,
-            ),
-        )
-        self._active_panel: PopupHandle | None = None
-
-        self._event_bus.subscribe(NETWORK_CHANGED, self._on_state_changed)
-        self._event_bus.subscribe(BLUETOOTH_CHANGED, self._on_state_changed)
-        # AidyCOS: phone (KDE Connect) + remote control stay in the GTK panel.
-        self._event_bus.subscribe(PHONE_CHANGED, self._on_state_changed)
-        self._event_bus.subscribe(REMOTE_CHANGED, self._on_state_changed)
+        self._phone_panel = PopupHandle(lambda: PhonePanel(shell_window, phone_service, remote_service))
+        event_bus.subscribe(PHONE_CHANGED, self._on_phone_changed)
+        event_bus.subscribe(REMOTE_CHANGED, self._on_phone_changed)
 
     def close_popup(self) -> None:
         qt = getattr(self._shell_window, "qt_center", None)
-        if qt is not None and qt.current_view in {"network", "bluetooth", "power", "tasks"}:
+        if qt is not None and qt.current_view in PANEL_VIEWS:
             qt.hide()
         self._outside_click.uninstall()
-        for handle in (self._full_center, self._phone_panel):
-            popup = handle.maybe
-            if popup is not None:
-                popup.close_popup()
-        self._active_panel = None
+        popup = self._phone_panel.maybe
+        if popup is not None:
+            popup.close_popup()
 
     def toggle_network_panel(self) -> None:
         self._toggle_qt_panel("network")
@@ -92,7 +49,11 @@ class ControlCenterController:
         """The weather button lives only in the Qt bar: it sends its own rect."""
         self._toggle_qt_panel("weather", anchor)
 
-    def _toggle_qt_panel(self, view: str, anchor: dict | None = None) -> None:
+    def toggle_bar_popup(self, view: str, block: str = "") -> None:
+        """``block``: the one of the bar it hangs from, if it is not called the same."""
+        self._toggle_qt_panel(view, block=block)
+
+    def _toggle_qt_panel(self, view: str, anchor: dict | None = None, *, block: str = "") -> None:
         shell = self._shell_window
         qt = getattr(shell, "qt_center", None)
         if qt is None:
@@ -106,41 +67,21 @@ class ControlCenterController:
         shell.steam_controller.close_panel()
         shell.applications_controller.close_launcher()
         if anchor is None:
-            rect = anchor_button_geometry(self._anchors[view])
+            rect = anchor_button_geometry(self._anchors[block or view])
             anchor = dict(x=rect.left, y=rect.top, width=rect.width, height=rect.height) if rect else None
         qt.toggle(view=view, anchor=anchor)
 
-    def toggle_full_control_center(self) -> None:
-        self._toggle_panel(self._full_center, self._anchors["power"])
-
     def toggle_phone_panel(self) -> None:
-        self._toggle_panel(self._phone_panel, self._anchors["power"])
-
-    def _toggle_panel(self, handle: PopupHandle, anchor: BarAnchor) -> None:
-        if handle.is_visible() and self._active_panel is handle:
-            self.close_popup()
+        opened = self._phone_panel.is_visible()
+        self.close_popup()
+        if opened:
             return
-        self._open_panel(handle, anchor)
-
-    def _open_panel(self, handle: PopupHandle, anchor: BarAnchor) -> None:
-        qt = getattr(self._shell_window, "qt_center", None)
-        if qt is not None:
-            qt.hide()
-        if self._active_panel is not handle:
-            self.close_popup()
-        popup = handle.get()
-        self._active_panel = handle
+        anchor = self._anchors["power"]
+        popup = self._phone_panel.get()
         popup.open_for(anchor)
-        self._outside_click.install(
-            popup,
-            self._shell_window,
-            (anchor,),
-            self.close_popup,
-            self._event_bus,
-        )
+        self._outside_click.install(popup, self._shell_window, (anchor,), self.close_popup)
 
-    def _on_state_changed(self, _snapshot) -> None:
-        for handle in (self._full_center, self._phone_panel):
-            popup = handle.maybe
-            if popup is not None and popup.get_visible():
-                popup.refresh()
+    def _on_phone_changed(self, _snapshot) -> None:
+        popup = self._phone_panel.maybe
+        if popup is not None and popup.get_visible():
+            popup.refresh()

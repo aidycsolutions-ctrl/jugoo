@@ -387,18 +387,6 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
             tier="A",
             section="Animaciones y efectos",
         ),
-        SettingDef(
-            key="apariencia.disintegrate_close_enabled",
-            category=CategoryId.APARIENCIA,
-            label="Cierre con desintegración",
-            description="Efecto Hyprland al cerrar paneles. Opcional; si molesta, apágalo.",
-            value_type="bool",
-            default=shell_config.DISINTEGRATE_CLOSE_ENABLED,
-            config_attr="DISINTEGRATE_CLOSE_ENABLED",
-            apply=APPLY_LIVE,
-            tier="B",
-            section="Animaciones y efectos",
-        ),
         # —— Pantalla (el editor de monitores no tiene SettingDef) ——
         SettingDef(
             key="pantalla.desktop_wallpaper_path",
@@ -908,8 +896,8 @@ def build_settings_catalog() -> tuple[SettingDef, ...]:
         SettingDef(
             key="popups.pinned_overflow_max_height",
             category=CategoryId.BARRA,
-            label="Altura máx. de Extras",
-            description="Altura máxima del popup de apps extras (con scroll si hay más).",
+            label="Altura máx. de las apps ancladas",
+            description="Altura máxima de los iconos en su ventana (con scroll si hay más).",
             value_type="int",
             default=shell_config.PINNED_OVERFLOW_MAX_HEIGHT,
             config_attr="PINNED_OVERFLOW_MAX_HEIGHT",
