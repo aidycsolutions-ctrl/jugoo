@@ -28,13 +28,13 @@ def bar(monkeypatch):
     active = ActiveWindow("0x1", "terminal", "Terminal", "Prueba", "utilities-terminal")
     shell = NS(event_bus=EventBus(), bar_anchors=defaultdict(BarAnchor),
                media_service=Mock(display_mode="window", snapshot=MediaSnapshot.empty(), transport_busy=False),
-               hyprland=Mock(monitor_has_fullscreen=Mock(return_value=False), snapshot=HyprlandSnapshot((Workspace(1,"1",True,(),(),None), Workspace(-3,"special:scratch",False,(),(),None)),active)),
+               hyprland=Mock(monitor_has_fullscreen=Mock(return_value=False), visible_special_workspace_names=frozenset(), snapshot=HyprlandSnapshot((Workspace(1,"1",True,(),(),None), Workspace(-3,"special:scratch",False,(),(),None)),active)),
                audio_service=Mock(snapshot=AudioSnapshot(())),audio_visualizer=Mock(),
                network_service=Mock(snapshot=NetworkSnapshot.empty()),
                bluetooth_service=Mock(snapshot=BluetoothSnapshot.empty()),
                battery_service=Mock(snapshot=BatterySnapshot.unavailable()),
                stats_controller=Mock(last=SystemStats()),
-               keyboard_cat=Mock(tecleando=False,gato=cargar_gato(cat_dir("morado")),cuadro=cat_dir("morado")/"idle/1.svg",viaje=0,pose=0,girado=False,fluido=None,minutos_paseo=None),
+               keyboard_cat=Mock(tecleando=False,gato=cargar_gato(cat_dir("morado")),cuadro=cat_dir("morado")/"idle/1.svg",viaje=0,pose=0,girado=False,fluido=None,patas=cargar_gato(cat_dir("morado")).patas,palmas=(),animador=Mock(otra=False),minutos_paseo=None),
                tray_service=Mock(snapshots=()),
                notification_service=Mock(unread_count=0,paused=False),
                settings_manager=Mock(),
@@ -48,6 +48,17 @@ def bar(monkeypatch):
     instance=QtBarHost(shell,center)
     yield instance
     instance.close()
+
+
+def test_an_open_special_is_painted_without_asking_hyprland(bar):
+    snapshot = bar.shell.hyprland.snapshot
+    bar.shell.hyprland.snapshot = HyprlandSnapshot(
+        (snapshot.workspaces[0], Workspace(-3, "special:scratch", False, (), (), None, is_special=True)), snapshot.active_window)
+    assert not bar.snapshot()["workspaces"][1]["special_active"]
+    bar.shell.hyprland.visible_special_workspace_names = frozenset({"special:scratch"})
+    bar.bus.emit("workspace_changed", None)
+    assert bar.snapshot()["workspaces"][1]["special_active"]
+    bar.shell.hyprland.get_visible_special_workspace_names.assert_not_called()
 
 
 def test_snapshot_uses_existing_services_and_keeps_empty_special_workspaces(bar):
@@ -173,6 +184,12 @@ def test_each_block_and_button_opens_its_own_thing(bar):
     bar.shell.bluetooth_service.toggle_powered.assert_called_once()
     assert [c.args for c in bar.shell.media_controller.open_popup_for_mode.call_args_list]==[("window",),("player",)]
     bar.shell.toggle_workspace_panel.assert_called_once_with(1)
+
+
+def test_a_reroll_is_saved_as_the_chosen_cat(bar):
+    bar.shell.keyboard_cat.rotar=Mock(return_value="blanco")
+    bar.handle(dict(kind="click",target="cat_reroll",button=1))
+    bar.shell.settings_manager.set.assert_called_once_with("barra.keyboard_cat_style","blanco")
 
 
 def test_workspace_click_and_validated_reordering(bar):
@@ -494,11 +511,13 @@ def test_right_click_on_the_cat_opens_its_menu(bar):
     assert menu.isVisible() and menu.property("opened") and not sent("walk") and not sent("click")
     # Under the cat, small, and without the keyboard.
     cat=q.stroll.property("at")+51/2
-    assert abs(menu.property("left")+menu.width()/2-cat)<=1 and menu.width()<150 and menu.height()<80
+    assert abs(menu.property("left")+menu.width()/2-cat)<=1 and menu.width()<150 and menu.height()<110
     assert menu.flags()&Qt.WindowType.WindowDoesNotAcceptFocus
     right();q.wait(250);assert not menu.isVisible()  # the same click puts it away
     right();q.wait(300);pick("update");q.wait(250)
     assert len(sent("click"))==1 and not menu.isVisible() and not sent("walk")
+    right();q.wait(300);pick("reroll");q.wait(250)
+    assert len(sent("click","cat_reroll"))==1 and not menu.isVisible()
     right();q.wait(300);pick("walk");q.wait(30)
     assert len(sent("walk"))==1 and len(sent("click"))==1
     # On its way there is no menu.

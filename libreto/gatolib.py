@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 W = 360; SUELO = 207; TOP = 55          # TOP: aire de más por arriba; el suelo no cambia
-ESTADOS = ('idle', 'teclear', 'saludar', 'despedir', 'pensar', 'caricia', 'caminar', 'bailar')
+ESTADOS = ('idle', 'teclear', 'saludar', 'despedir', 'pensar', 'caricia', 'caminar', 'bailar', 'otra', 'otra_caricia', 'volver')     # los tres últimos, de quien tiene otra forma
 
 # ---- trazos
 def P(d, fill='none', s=None, w=7, x=''): return f'<path d="{d}" fill="{fill}"' + (f' stroke="{s}" stroke-width="{w}"' if s else '') + f'{x}/>'
@@ -90,7 +90,7 @@ def _punta(svg):
     y = int(np.argmax(t.any(axis=1))); x = np.nonzero(t[y:y+34].any(axis=0))[0]; return (x[0]+x[-1])/2, y
 
 # ---- estados por piezas: en vez de cuadros, dibujos sueltos que mueve la barra (CatRig.qml)
-FLUIDOS = ('idle', 'pensar', 'caminar', 'caricia', 'bailar')
+FLUIDOS = ('idle', 'pensar', 'caminar', 'caricia', 'bailar', 'saludar', 'otra', 'otra_caricia', 'volver')
 class Pieza:
     """Un dibujo que se mueve entero, o un grupo de piezas que se mueven juntas (``hijos``).
 
@@ -141,10 +141,10 @@ def _matriz(t):
         elif n == 'scale' and len(set(v)) == 1: e *= v[0]
         else: raise ValueError(f'marco con {n}: las piezas solo entienden mover y escalar')
     return e, lambda a, b: (e*a+x, e*b+y)
-def escena(gato, piezas, ms, pasos, suave=0, golpes=0):
+def escena(gato, piezas, ms, pasos, suave=0, golpes=0, una=0):
     """({archivo: svg}, json) de un estado. ``pasos``: muestras por vuelta, la barra une una con otra; ``suave``: los ms que
     tarda en salir del reposo y en volver; ``golpes``: los de música que dura una vuelta (pares), que entonces sigue el
-    pulso y ``ms`` solo vale si no se conoce. Cada SVG se recorta a su dibujo, así que puede empezar fuera del lienzo."""
+    pulso y ``ms`` solo vale si no se conoce; ``una``: no es un bucle, y al acabar se queda en el final. Cada SVG se recorta a su dibujo, así que puede empezar fuera del lienzo."""
     import numpy as np
     _qt(); escala, punto = _matriz(gato.marco); svgs, vistos = {}, {}
     def recorte(d):
@@ -168,7 +168,7 @@ def escena(gato, piezas, ms, pasos, suave=0, golpes=0):
         if p.reposo is not None: r['reposo'] = {k: round(v*(escala if k in 'xy' else 1), 3) for k, v in p.reposo.items()}
         if any(k in {**r, **(p.reposo or {})} for k in ('giro', 'sx', 'sy')) or not p.quieta: r['eje'] = [round(q, 2) for q in punto(*p.eje)]
         return r
-    datos = {'ms': ms, 'suave': suave, **({'golpes': golpes} if golpes else {}), 'piezas': [nodo(p) for p in piezas if p]}
+    datos = {'ms': ms, 'suave': suave, **({'golpes': golpes} if golpes else {}), **({'una': 1} if una else {}), 'piezas': [nodo(p) for p in piezas if p]}
     return svgs, json.dumps(datos, separators=(',', ':'))+'\n'
 
 MUCHAS = 80                             # piezas en una escena: montarla es ~1 ms por dibujo y cada paso ~10 µs por pieza a la vista
@@ -178,15 +178,15 @@ def mueve(gato, estado, cuadros, reposo, ms=0, pasos=0, fino=1, **op):
     ``fino``: poses por cuadro, si el estado usa ``vuelta``; ``quieto``, ``corre`` y ``tolera``, los de ``anima``."""
     global FINO, SUELTO
     FINO, SUELTO = fino, True
-    try: r = reposo(); l = cuadros()
+    try: r = None if estado == 'saludar' else reposo(); l = cuadros()        # el saludo no sale del reposo ni vuelve a él
     finally: FINO, SUELTO = 1, False
-    n = len(l)//fino; una = estado in ('idle', 'caricia')
+    n = len(l)//fino; una = estado in ('idle', 'caricia'); entrada = estado == 'saludar' and n > 7     # un saludo largo cuenta algo; uno corto es un vaivén
     if una: l = [r]+([l[k] for k in sorted(l) if k > 1] if isinstance(l, dict) else l)+[r]; n = len(l)-1
-    ms = ms or n*{'idle': 500, 'pensar': 500, 'caricia': 400, 'caminar': 120, 'bailar': 340}[estado]
+    ms = ms or n*{'idle': 500, 'pensar': 500, 'caricia': 400, 'caminar': 120, 'bailar': 340, 'saludar': 280}[estado]
     pasos = pasos or {'caminar': 6, 'bailar': 12, 'caricia': 18}.get(estado, 14)*n; op = {'corre': estado == 'caminar' or fino > 1} | op
     op = {'tolera': (5, 7, 10)} | op            # si salen demasiadas piezas, menos dibujos por forma
-    p = anima.piezas(l, Pieza, pasos=pasos, bucle=not una, reposo=None if estado == 'caminar' else r, vale=lambda p: cuantas(p) <= MUCHAS, **op)
-    return p, ms, pasos, 350 if estado in ('pensar', 'bailar') else 0, n//2 if estado == 'bailar' else 0
+    p = anima.piezas(l, Pieza, pasos=pasos, bucle=not (una or entrada), reposo=None if estado == 'caminar' else r, vale=lambda p: cuantas(p) <= MUCHAS, **op)
+    return p, ms, pasos, 350 if estado in ('pensar', 'bailar') else 0, n//2 if estado == 'bailar' else 0, int(entrada)
 
 def escribe_escena(gato, carpeta, estado, l):
     assert estado in FLUIDOS, estado
@@ -200,6 +200,7 @@ def escribe_fluido(carpeta, F, reposo, camina, defs, marco=''):
     from types import SimpleNamespace
     g = SimpleNamespace(defs=defs, marco=marco)
     for e in FLUIDOS:
+        if e != 'caminar' and e not in F: continue
         l = camina if e == 'caminar' else F[e]; l = l[1:] if e == 'idle' and isinstance(l, list) else l
         escribe_escena(g, carpeta, e, mueve(g, e, lambda: l, lambda: reposo))
 
@@ -251,6 +252,7 @@ class Gato:
     alza = 86                           # cuánto sube la palma sobre la pata apoyada
     inclina = 3.5                       # grados que se ladea el cuerpo hacia la pata que golpea
     cae = None                          # al armarse la barra: True cae ya saludando, False su saludo es la entrada; None: cae si el saludo tiene menos de 8 cuadros
+    espera = None                       # cuántas veces más que los demás tarda en empezar su ``idle``
     recorre = 1                         # cuánto suben las patas al teclear, respecto a lo normal
 
     def cola(self, v): return ''                                    # v de -1 a 1: hacia dónde va
@@ -285,7 +287,7 @@ class Gato:
     # ---- por piezas: {estado: (piezas, ms de una vuelta, muestras, ms de entrada y salida, golpes de música)}; los que falten van por cuadros
     movido = {}                         # {estado: opciones de ``mueve`` que cambian}; None = ese estado, por cuadros
     def reposo(self): return self.figura()          # el dibujo de idle/1, con las piezas de los demás cuadros
-    def fluido(self): return {e: self.de_cuadros(e) for e in FLUIDOS if self.movido.get(e, {}) is not None}
+    def fluido(self): return {e: self.de_cuadros(e) for e in FLUIDOS if hasattr(self, e) and self.movido.get(e, {}) is not None}
     def de_cuadros(self, estado): return mueve(self, estado, lambda: getattr(self, estado)(), lambda: self.svg(self.reposo()), **self.movido.get(estado, {}))
 
     # ---- coreografías de serie: lista de cuadros, o {número: cuadro}
@@ -326,6 +328,10 @@ class Gato:
             propios = {n: getattr(self, n) for n in ('inclina', 'recorre') if getattr(self, n) != getattr(Gato, n)}
             if propios: (d/'ajustes.json').write_text(json.dumps(propios)+'\n')
             else: (d/'ajustes.json').unlink(missing_ok=True)
+        if hasattr(self, 'otra_patas') and (not solo or 'patas' in solo):      # las manos con las que aplaude su otra forma
+            d = Path(carpeta)/'otra_patas'; d.mkdir(parents=True, exist_ok=True); l, ajustes = self.otra_patas()
+            for nombre, s in l.items(): (d/f'{nombre}.svg').write_text(s)
+            (d/'ajustes.json').write_text(json.dumps(ajustes)+'\n')
         if not solo or 'fluido' in solo:
             for e, l in self.fluido().items(): escribe_escena(self, carpeta, e, l)
         for e in ESTADOS:
@@ -338,9 +344,10 @@ class Gato:
             for f in d.glob('*.svg'):                               # cuadros que sobran de otra versión
                 if f.stem.isdecimal() and int(f.stem) > max(cuadros): f.unlink()
             for i, s in cuadros.items(): (d/f'{i}.svg').write_text(s)
-            if e == 'saludar':
-                if self.cae is None: (d/'ajustes.json').unlink(missing_ok=True)
-                else: (d/'ajustes.json').write_text(json.dumps({'cae': self.cae})+'\n')
+            if e in ('saludar', 'idle'):
+                n, v = ('cae', self.cae) if e == 'saludar' else ('espera', self.espera)
+                if v is None: (d/'ajustes.json').unlink(missing_ok=True)
+                else: (d/'ajustes.json').write_text(json.dumps({n: v})+'\n')
     @classmethod
     def principal(cls):
         if len(sys.argv) < 2: sys.exit(f'uso: python3 {sys.argv[0]} <carpeta de salida> [estado…]')

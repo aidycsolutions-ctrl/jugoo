@@ -65,7 +65,7 @@ from .servicios.movil.kdeconnect import PhoneService
 from .servicios.movil.remoto.bridge import RemoteDesktopBridge
 from .servicios.movil.remoto.servidor import RemoteControlService
 from .servicios.bluetooth.bluetooth import BluetoothService
-from .servicios.clima import ServicioClima
+from .servicios.clima import EVENTO as CLIMA_CHANGED, ServicioClima
 from .servicios.teclado.gato import GatoTeclado
 from .servicios.descargas import DescargasService
 from .servicios.color.attach import attach_color_service, detach_color_service
@@ -460,7 +460,7 @@ class ShellApplication:
             self.qt_center, self.clima_service,
             open_settings=lambda: self.qt_center.show(view="settings", category="barra"),
         )
-        self.event_bus.subscribe("clima_changed", self.qt_center.weather.changed)
+        self.event_bus.subscribe(CLIMA_CHANGED, self.qt_center.weather.changed)
         from .qt.host.crono import QtCronoWindow
         self.qt_center.crono = QtCronoWindow(self.qt_center, self.notification_service.post)
         from .qt.host.captura import QtCaptura
@@ -591,12 +591,12 @@ class ShellApplication:
 
     def _on_aidyc_setting_changed(self, _manager, _definition, _value) -> None:
         self.aidyc_tasks.invalidate()
-        self._on_tasks_panel_data_changed()
+        GLib.idle_add(self._on_tasks_panel_data_changed)
 
     def _on_tasks_panel_data_changed(self, _payload=None) -> None:
         panel = getattr(self.qt_center, "tasks", None)
         if panel is not None:
-            GLib.idle_add(lambda: panel.changed() and False)
+            panel.changed()
 
     def _launch_startup_apps(self) -> bool:
         launch_startup_apps_once(
@@ -923,7 +923,7 @@ class ShellApplication:
         for workspace in snapshot.workspaces if snapshot else ():
             for window in workspace.windows:
                 if window.pid == pid:
-                    self.event_bus.emit("window_focus_requested", window.address)
+                    self.event_bus.emit(WINDOW_FOCUS_REQUESTED, window.address)
                     return
 
     def _close_overlays_for_steam(self) -> None:

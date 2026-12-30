@@ -22,6 +22,8 @@
   conserva `servicios/red/network.py` del fork y no se trae `test_wifi_connect.py`.
 - La ventana de red sí es la de prime: solo necesita `wifi_connection_target` y
   `wifi_connection_error`. Si falla, vuelve a pedir la contraseña.
+- Si había otra red conectada, se vuelve a ella; nunca al punto de acceso
+  (`plan_wifi_restore_commands`, pruebas en `test_network_wifi_restore.py`).
 
 ## Clima
 

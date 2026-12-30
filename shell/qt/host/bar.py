@@ -21,6 +21,9 @@ from ...settings.widget_sizes import bar_height, widget_scales
 from ...controllers.stats import system_tooltip, temperature_fill
 from ...models import ActiveWindow, compose_workspace_blocks
 from ...servicios.audio.audio import audio_output_icon_name
+from ...servicios.escritorio.hyprland import (
+    WINDOW_FOCUS_REQUESTED, WORKSPACE_REORDER_REQUESTED, WORKSPACE_REQUESTED,
+)
 from ...ui.theme import active_theme
 from ...ui.workspace_accents import accent_key_for_workspace, resolve_accent_color, workspace_presentation
 from ...widgets.multimedia.media_format import (
@@ -118,12 +121,8 @@ class QtBarHost:
             self._tray_order = []
         self._pixbuf_cache = {}
         self._anchors = {}
-        self._visible_special_workspaces = set()
         self._spectrum = {"visible": False, "bars": []}
-        self._subscriptions = [
-            (event, self._workspace_state_changed if event in {"workspace_changed", "monitor_changed"} else self.changed)
-            for event in _EVENTS
-        ]
+        self._subscriptions = [(event, self.changed) for event in _EVENTS]
         self._subscriptions.append(("audio_visualizer_changed", self.spectrum_changed))
         self._subscriptions.append(("keyboard_cat_frame", self.cat_changed))
         self._subscriptions.append(("keyboard_cat_paws", self.paws_changed))
@@ -132,21 +131,8 @@ class QtBarHost:
         popup_spawn.on_bar_popup = self.popup_opens
 
     def start(self):
-        self._refresh_visible_special_workspaces()
         self._timer = GLib.timeout_add_seconds(1, self.tick)
         self.changed()
-
-    def _workspace_state_changed(self, *_args):
-        GLib.idle_add(self._refresh_visible_special_workspaces)
-
-    def _refresh_visible_special_workspaces(self):
-        if self._closed:
-            return False
-        self._visible_special_workspaces = set(
-            self.shell.hyprland.get_visible_special_workspace_names()
-        )
-        self.changed()
-        return False
 
     def close(self):
         self._closed = True
@@ -263,8 +249,8 @@ class QtBarHost:
         cat = self.shell.keyboard_cat
         shortest, longest = cat.minutos_paseo or (0, 0)
         return {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat.tecleando, "dance": self._cat_dances(),
-                "falls": cat.gato.cae, "floor": cat.gato.suelo, "tall": cat.gato.alto, "source": cat.cuadro.as_uri() if cat.cuadro else "",
-                "layers": cat.gato.patas.as_uri() if cat.gato.patas else "", "lean": cat.gato.inclina, "reach": cat.gato.recorre,
+                "falls": cat.gato.cae, "floor": 1 if cat.animador.otra else cat.gato.suelo, "tall": cat.gato.alto, "source": cat.cuadro.as_uri() if cat.cuadro else "",
+                "layers": cat.patas.as_uri() if cat.patas else "", "clap": cat.palmas, "lean": cat.gato.inclina, "reach": cat.gato.recorre,
                 "rig": cat.fluido[0].as_uri() if cat.fluido else "", "rig_ms": cat.fluido[1] if cat.fluido else 0,
                 "paw": zarpa(cat.gato.carpeta), "walk": cat.viaje, "walk_pose": cat.pose, "walk_turned": cat.girado,
                 "walk_minutes": shortest, "walk_minutes_max": longest}
@@ -345,7 +331,7 @@ class QtBarHost:
             label, empty_icon = workspace_presentation(ws.name)
             key = accent_key_for_workspace(ws.name)
             audio = shell.audio_service.snapshot.get_workspace_audio(ws.id)
-            special_active = ws.is_special and ws.name in self._visible_special_workspaces
+            special_active = ws.is_special and ws.name in self.shell.hyprland.visible_special_workspace_names
             rows.append({"id": ws.id, "name": ws.name, "label": label, "active": ws.active,
                          "special_active": special_active,
                          "block": (ws.id - 1) // config.WORKSPACES_PER_BLOCK if ws.id > 0 else -1,
@@ -527,7 +513,7 @@ class QtBarHost:
             snapshot = self.shell.hyprland.snapshot
             address = self.dock.target(snapshot.workspaces, key, self.shell.hyprland.workspace_name_on(self.monitor_name) or None) if snapshot else None
             if address:
-                self.bus.emit("window_focus_requested", address)
+                self.bus.emit(WINDOW_FOCUS_REQUESTED, address)
             return {"ok": True}
         widget = self._anchor(key)
         if widget is not None and payload.get("rect"):
@@ -538,7 +524,7 @@ class QtBarHost:
             ids = {ws.id for ws in shell.hyprland.snapshot.workspaces} if shell.hyprland.snapshot else set()
             source, target = payload.get("source"), payload.get("destination")
             if source in ids and target in ids and source > 0 and target > 0 and source != target:
-                self.bus.emit("workspace_reorder_requested", {"source_workspace": source, "target_workspace": target})
+                self.bus.emit(WORKSPACE_REORDER_REQUESTED, {"source_workspace": source, "target_workspace": target})
             return {"ok": True}
         if kind == "volume":
             shell.audio_service.set_system_volume(float(payload["value"]) / 100.0)
@@ -560,7 +546,7 @@ class QtBarHost:
             if kind == "click" and widget is not None:
                 wid = int(key.split(":", 1)[1])
                 if button == 3: shell.toggle_workspace_panel(wid)
-                else: self.bus.emit("workspace_requested", wid)
+                else: self.bus.emit(WORKSPACE_REQUESTED, wid)
         elif kind == "click":
             if key == "settings": shell.toggle_settings()
             elif key == "radial":
@@ -571,6 +557,8 @@ class QtBarHost:
                 else: shell.toggle_session()
             elif key == "cat": shell.actualizador.lanzar()
             elif key == "cat_pet": shell.keyboard_cat.caricia()
+            # Saved as the chosen one: Settings shows it and it is still there after a restart.
+            elif key == "cat_reroll": shell.settings_manager.set("barra.keyboard_cat_style", shell.keyboard_cat.rotar())
             elif key == "network":
                 if button == 1: shell.control_center_controller.toggle_network_panel()
                 elif button == 3: shell.network_service.toggle_ethernet()

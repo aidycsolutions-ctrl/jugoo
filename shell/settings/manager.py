@@ -24,7 +24,6 @@ from .schema import (
 from .store import SettingsStore, default_settings_path
 
 SETTINGS_CHANGED = "settings_changed"
-NIGHT_MODE_CHANGED = "night_mode_changed"
 
 ApplyHook = Callable[["SettingsManager", SettingDef, Any], None]
 
@@ -86,7 +85,7 @@ class SettingsManager:
         self._visualizer_sync: Callable[[], None] | None = None
         self._keyboard_cat_sync: Callable[[], None] | None = None
         self._color_restore: Callable[[], None] | None = None
-        self._night = NightModeService(on_status=self._emit_night_status)
+        self._night = NightModeService()
         self._cursors = Cursores()
         self._schedule_source_id = 0
         self._register_builtin_hooks()
@@ -444,9 +443,6 @@ class SettingsManager:
             start_hour=int(self._store.get("modo_noche.start_hour")),
             end_hour=int(self._store.get("modo_noche.end_hour")),
         )
-
-    def _emit_night_status(self, status: NightModeStatus) -> None:
-        self._event_bus.emit(NIGHT_MODE_CHANGED, status)
 
     def _ensure_schedule_timer(self) -> None:
         auto = bool(self._store.get("modo_noche.auto_schedule")) and bool(
