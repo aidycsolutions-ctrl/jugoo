@@ -338,9 +338,9 @@ Window {
                     id: dateRow
                     anchors.centerIn: parent; spacing: 5
                     BarButton {
-                        id: tasks; factor: dateBox.factor; bar: win; target: "tasks"; icon: "view-list-symbolic"; tooltip: "Tareas · " + (win.state.tasks ? win.state.tasks.status || "" : "")
+                        id: tasks; factor: dateBox.factor; bar: win; target: "tasks"; icon: "view-list-symbolic"; tooltip: "Tareas"
                         badge: win.state.tasks ? win.state.tasks.count || 0 : 0
-                        ink: win.state.tasks && win.state.tasks.status === "alive" ? Theme.c("success") : Theme.c("info")
+                        ink: Theme.c("info")
                     }
                     BarButton {
                         id: weather; bar: win; target: "weather"; actor: weatherIcon; mood: info.icon || ""
@@ -533,13 +533,17 @@ Window {
         below: win.topOffset + win.height
         held: catHover.hovered
         allowed: win.visible && win.onDuty && catSlot.catEnabled && !stroll.walking && !stroll.moving
+        // Apart from the options: the cat's news come with every frame, and would build the lines again.
+        readonly property bool twoSouls: !!win.live.cat && !!win.live.cat.two_souls
         options: [
             {key: "walk", icon: "jugoo-paw-symbolic", label: "Pasear"},
+            ...(twoSouls ? [{key: "change", icon: "jugoo-souls-symbolic", label: "Cambiar de alma"}] : []),
             {key: "reroll", icon: "jugoo-dice-symbolic", label: "ReRoll"},
             {key: "update", icon: "view-refresh-symbolic", label: "Actualizar"}
         ]
         onChosen: key => {
             if (key === "walk") stroll.call()
+            else if (key === "change") win.send("click", "cat_change", 1, null, {})
             else if (key === "reroll") win.send("click", "cat_reroll", 1, null, {})
             else if (key === "update") win.send("click", "cat", 1, null, {})
         }
@@ -611,8 +615,11 @@ Window {
                 trickOf: folder => CenterApi.catTrick(folder)
                 layers: win.live.cat ? win.live.cat.layers || "" : ""
                 clap: win.live.cat ? win.live.cat.clap || [] : []
+                talk: win.live.cat ? win.live.cat.talk || "" : ""
+                mouths: win.live.cat ? win.live.cat.mouths || 0 : 0
                 lean: win.live.cat && win.live.cat.lean !== undefined ? win.live.cat.lean : 3.5
                 reach: win.live.cat && win.live.cat.reach !== undefined ? win.live.cat.reach : 1
+                whole: !!win.live.cat && !!win.live.cat.whole
                 // The host decides when it is music. "levels" comes instead of
                 // "bars" when only the cat needs the sound. Has its own
                 // setting, so it does not follow the interface animations.

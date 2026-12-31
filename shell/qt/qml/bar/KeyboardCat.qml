@@ -8,8 +8,12 @@ Item {
     // Folder of the typing layers (CatPaws), for the cats that have them.
     property url layers
     property var clap: []  // its other self types clapping (CatPaws)
+    // Folder of its talking bodies while it speaks, and how many there are (CatPaws).
+    property url talk
+    property int mouths: 0
     property real lean: 3.5  // degrees towards the paw that strikes
     property real reach: 1  // how far its paws rise, compared to the others
+    property bool whole: false  // each paw is a whole character (CatPaws)
     // Folder of a state made of loose pieces (CatRig) while it plays, how it moves
     // and how long a lap is. The frames of that state are not used.
     property url rig
@@ -19,8 +23,8 @@ Item {
     property int rigMs: 0
     property bool rigSmooth: false
     readonly property bool resting: /\/(idle|otra)\//.test(String(source))
-    readonly property bool rigged: rigging.shown && !typing
-    readonly property bool layered: paws.active && paws.item.shown
+    readonly property bool rigged: rigging.shown && !typing && String(talk) === ""
+    readonly property bool layered: paws.active && paws.item.shown && !paws.item.holding
     function hear(left, right, hit) { if (paws.active) paws.item.hear([left, right], hit, Date.now()) }
     // Part of a typing frame above the bar floor (each cat sends its own).
     property real floor: 207 / 299
@@ -223,7 +227,7 @@ Item {
         beat: root.hasBeat ? root.beat : []
         driven: swayer.running
         // Short gestures with fast hands: at every frame, like a walk.
-        smooth: root.rigSmooth || /\/(caricia|saludar|otra_caricia|volver)$/.test(String(folder))
+        smooth: root.rigSmooth || /\/(caricia|saludar|otra_caricia|volver|cambio)$/.test(String(folder))
         mirrored: root.mirrored
     }
     Loader {
@@ -235,6 +239,8 @@ Item {
         sourceComponent: CatPaws {
             folder: root.layers
             clap: root.clap
+            voice: root.talk
+            mouths: root.mouths
             typing: root.typing
             resting: root.resting
             drawnSize: root.drawnSize
@@ -242,6 +248,7 @@ Item {
             asynchronous: root.asynchronous
             maxLean: root.lean
             reach: root.reach
+            whole: root.whole
         }
     }
     CatSwap {

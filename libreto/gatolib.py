@@ -16,9 +16,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 W = 360; SUELO = 207; TOP = 55          # TOP: aire de más por arriba; el suelo no cambia
-ESTADOS = ('idle', 'teclear', 'saludar', 'despedir', 'pensar', 'caricia', 'caminar', 'bailar', 'otra', 'otra_caricia', 'volver')     # los tres últimos, de quien tiene otra forma
+ESTADOS = ('idle', 'teclear', 'hablando', 'saludar', 'despedir', 'pensar', 'caricia', 'caminar', 'bailar', 'otra', 'otra_caricia', 'volver', 'cambio', 'otra_hablando')     # los cinco últimos, de quien tiene otra forma
 
-AJUSTES = {'saludar': ('cae',), 'idle': ('espera',), 'caricia': ('cambia',), 'caminar': ('transicion', 'prisa')}    # lo que cada estado escribe en su ``ajustes.json``
+AJUSTES = {'saludar': ('cae',), 'idle': ('espera',), 'caricia': ('cambia',), 'caminar': ('transicion', 'prisa'), 'cambio': ('suyos',)}    # lo que cada estado escribe en su ``ajustes.json``
 
 # ---- trazos
 def P(d, fill='none', s=None, w=7, x=''): return f'<path d="{d}" fill="{fill}"' + (f' stroke="{s}" stroke-width="{w}"' if s else '') + f'{x}/>'
@@ -92,7 +92,7 @@ def _punta(svg):
     y = int(np.argmax(t.any(axis=1))); x = np.nonzero(t[y:y+34].any(axis=0))[0]; return (x[0]+x[-1])/2, y
 
 # ---- estados por piezas: en vez de cuadros, dibujos sueltos que mueve la barra (CatRig.qml)
-FLUIDOS = ('idle', 'pensar', 'caminar', 'caricia', 'bailar', 'saludar', 'otra', 'otra_caricia', 'volver')
+FLUIDOS = ('idle', 'pensar', 'caminar', 'caricia', 'bailar', 'saludar', 'otra', 'otra_caricia', 'volver', 'cambio')
 class Pieza:
     """Un dibujo que se mueve entero, o un grupo de piezas que se mueven juntas (``hijos``).
 
@@ -256,9 +256,11 @@ class Gato:
     cae = None                          # al armarse la barra: True cae ya saludando, False su saludo es la entrada; None: cae si el saludo tiene menos de 8 cuadros
     espera = None                       # cuántas veces más que los demás tarda en empezar su ``idle``
     cambia = None                       # 'caricia': pasa a su otra forma al acariciarlo, y no al descansar
+    suyos = None                        # de quien son dos que se turnan (``cambio``): los estados que hace el otro
     transicion = None                   # cuántos cuadros tiene ``transformar``, si no son 3
     prisa = None                        # cuántas veces más deprisa que los demás cruza la barra
     recorre = 1                         # cuánto suben las patas al teclear, respecto a lo normal
+    enteras = None                      # True: cada pata es un personaje entero, con su cara; entonces ``voces`` da {'izquierda-1': svg…}, las de ``hablando``
 
     def cola(self, v): return ''                                    # v de -1 a 1: hacia dónde va
     def cuerpo(self): return ''
@@ -274,6 +276,13 @@ class Gato:
         return self.figura(ojo='abierto', boca='feliz', mira=(0, 6), izq=None, der=None), self.figura(ojo='grande', boca='abierta', mira=(0, 6), izq=None, der=None)
     def arriba(self, lado): return self.palma(lado, 100, 0)         # con brazo de sobra: ha de acabar bajo el suelo
     def patas(self): return capas_patas(lambda *c: self.svg(*c, top=0, bajo=BAJO), *self.caras(), self.apoyada, self.arriba)
+
+    # ---- hablar: el cuerpo sin patas, que las pone la barra (CatPaws.qml) y así sigue tecleando
+    def hablando(self):
+        """El 1, callado (igual que en reposo); luego, sílabas en cualquier orden; el último, el énfasis. El rebote lo pone la barra."""
+        q = lambda ojo, boca, **p: self.figura(ojo=ojo, boca=boca, izq=None, der=None, **p)
+        return self.dichos(q('calma', 'w'), q('calma', 'o', giro=-2), q('calma', 'abierta', giro=2), q('calma', 'feliz', giro=-1), q('feliz', 'abierta', giro=5, y=-8, rubor=True))
+    def dichos(self, *cuerpos): return [self.svg(c, bajo=BAJO) for c in cuerpos]
 
     # ---- montaje
     def svg(self, *c, top=TOP, bajo=0):
@@ -330,7 +339,7 @@ class Gato:
         if not solo or 'patas' in solo:
             d = Path(carpeta)/'patas'; d.mkdir(parents=True, exist_ok=True)
             for nombre, s in self.patas().items(): (d/f'{nombre}.svg').write_text(s)
-            propios = {n: getattr(self, n) for n in ('inclina', 'recorre') if getattr(self, n) != getattr(Gato, n)}
+            propios = {n: getattr(self, n) for n in ('inclina', 'recorre', 'enteras') if getattr(self, n) != getattr(Gato, n)}
             if propios: (d/'ajustes.json').write_text(json.dumps(propios)+'\n')
             else: (d/'ajustes.json').unlink(missing_ok=True)
         if hasattr(self, 'otra_patas') and (not solo or 'patas' in solo):      # las manos con las que aplaude su otra forma
@@ -350,6 +359,8 @@ class Gato:
             for f in d.glob('*.svg'):                               # cuadros que sobran de otra versión
                 if f.stem.isdecimal() and int(f.stem) > max(cuadros): f.unlink()
             for i, s in cuadros.items(): (d/f'{i}.svg').write_text(s)
+            if e == 'hablando' and self.enteras:
+                for n, s in self.voces().items(): (d/f'{n}.svg').write_text(s)
             if e in AJUSTES:
                 propios = {n: getattr(self, n) for n in AJUSTES[e] if getattr(self, n) is not None}
                 if propios: (d/'ajustes.json').write_text(json.dumps(propios)+'\n')
@@ -388,8 +399,10 @@ def vista(carpeta, salida, *estados):
         y = r*alto; p.fillRect(n*G_, y+alto//2, franja, alto//2, QColor('#e8e8ee'))
         for c, f in enumerate(l):
             for ancho, x, base in ((G_, c*G_, y+alto-4), (M, n*G_+6+c*(M+4), y+alto//2-8), (M, n*G_+6+c*(M+4), y+alto-8)):
-                d = _imagen(f, ancho); suelo = d.height()-ancho*BAJO/W if e == 'teclear' else d.height()      # lo que baja del suelo no se ve en la barra
-                p.save(); p.setClipRect(int(x), y, ancho, int(base-y)); p.drawImage(int(x), round(base-suelo), d); p.restore()
+                d = _imagen(f, ancho); suelo = d.height()-ancho*BAJO/W if e in ('teclear', 'hablando', 'otra_hablando') else d.height()      # lo que baja del suelo no se ve en la barra
+                p.save(); p.setClipRect(int(x), y, ancho, int(base-y)); p.drawImage(int(x), round(base-suelo), d)
+                for l in sorted(f.parent.glob(f'*-{f.stem}.svg'), reverse=True): p.drawImage(int(x), round(base-suelo), _imagen(l, ancho))      # quien habla son las patas
+                p.restore()
         p.setPen(QColor('#fff')); p.drawText(6, y+14, e); p.setPen(QColor('#444')); p.drawLine(0, y, im.width(), y)
     p.end(); im.save(str(salida))
 def patas(*args):

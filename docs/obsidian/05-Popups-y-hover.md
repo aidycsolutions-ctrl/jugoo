@@ -58,7 +58,7 @@ Cada ventana de la barra se abre a su manera, según lo que es, y al cerrar hace
 | Workspace Música | `stage/Chord.qml`: una púa arrastra una cuerda de guitarra por la pantalla y la suelta; su vibración, al calmarse, deja ver la música. Al salir, la cuerda se rompe |
 | Workspace AidyC (`special:aidyc`, lo crea AidyCOS) | `stage/Eden.qml`: una A baja en un haz de luz, con su aureola, y al abrir las alas despeja la luz: ahí está AidyC. Al salir (`stage/Cipher.qml`), una línea recorre una C y la descubre hecha de código, que explota y llueve en números y letras verdes al azar. Una de cada 10 000 veces (`odds`, sin ajuste en Configuración) sale en su lugar una serpiente que se enrosca en una C, se traga la A y se va con la aureola puesta |
 | Minimizados | `CapsuleWindow.qml` y `stage/Capsule.qml`: cada ventana viaja en una cápsula de máquina de bolas, con su icono dentro, entre su sitio y la barra; también al minimizar o restaurar una sola |
-| Elegir un archivo | `FilePicker.qml`: una carpeta cerrada cuya tapa cae hacia ti; al irse se cierra |
+| Elegir un archivo, o dónde guardar (también para las demás apps) | `FilePicker.qml`: una carpeta cerrada cuya tapa cae hacia ti; al irse se cierra |
 | Radial | el cohete llega al eje de un revólver; las apps son sus balas, en `RadialLauncherWindow.qml` |
 
 - [`Stage.qml`](../../shell/qt/qml/stage/Stage.qml): la tabla `acts` (duraciones; `out`: el icono falta de la barra mientras la ventana está abierta; `disguise`: icono que se pone) y un único reloj, `clock`, que va hacia delante o hacia atrás. Se puede dar la vuelta a mitad.

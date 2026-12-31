@@ -209,6 +209,15 @@ Además de aplicaciones, el buscador (MainMod+Espacio) entiende:
 - **Carpetas:** empieza con `/` (por ejemplo `/.config` o `/proyectos/juego`). Busca solo carpetas dentro de tu home y las abre con el administrador de archivos que tengas en SUPER+E; si no lo encuentra, con el del sistema.
 
 
+### Selector de archivos
+
+El de Jugoo es el de todo el sistema: sale al abrir, guardar o elegir una carpeta en cualquier app que use el portal de escritorio (los navegadores, por ejemplo).
+
+- Al guardar, el nombre ya viene puesto: **Enter** guarda. Si el archivo existe, pregunta antes de reemplazarlo. También puedes escribir una ruta (`~/…`) o crear una carpeta.
+- Si la app acepta varios, **Ctrl** o **Mayús** al hacer clic. Con el teclado, **Ctrl+Espacio** marca uno y **Ctrl+A**, todos.
+
+Se activa solo al arrancar Jugoo. Para volver al de GTK, pon `org.freedesktop.impl.portal.FileChooser=gtk` en `~/.config/xdg-desktop-portal/hyprland-portals.conf` y reinicia `xdg-desktop-portal`.
+
 ### Tamaño de los widgets de la barra
 
 En **Configuración → Barra → Tamaño de los widgets**, «General» agranda o encoge todos a la vez (60–130 %) y cada widget tiene además su propio control. El que muevas a mano deja de seguir al general; «Nivelar todos» los devuelve a ese número.
@@ -235,9 +244,65 @@ Clic derecho en la mascota de la barra → «Actualizar» abre una terminal que 
 
 La mascota baila cuando suena música: Rustica, YouTube Music en cualquier espacio, o cualquier sonido en el espacio `Musica`. **SUPER+SHIFT+M** lleva ahí la ventana activa, para que baile con lo que sea. Se queda quieta con algo en pantalla completa; las de las órbitas, no. Se apaga en Configuración → Mascotas → «La mascota baila con la música».
 
-De vez en cuando sale a pasear y se queda en otro sitio de la barra: junto al lanzador, a un lado u otro de los espacios de trabajo o junto al sonido. Clic derecho → «ReRoll» la cambia por otra al azar, que queda elegida también en Configuración. Siempre que se cambia una por otra, la que estaba se va con su propio truco, una nube de humo tapa el relevo y la nueva sale de ella con el suyo. Clic derecho → «Pasear» la saca a pasear en el momento, también con los paseos apagados, y la cuenta hasta el siguiente vuelve a empezar. Mientras camina no se la puede pulsar ni cambia por otra. Se apaga en Configuración → Mascotas → «La mascota pasea por la barra»; debajo, en «Minutos entre paseos», se elige el mínimo y el máximo, y cada espera es un tiempo al azar entre los dos.
+De vez en cuando sale a pasear y se queda en otro sitio de la barra: junto al lanzador, a un lado u otro de los espacios de trabajo o junto al sonido. Clic derecho → «ReRoll» la cambia por otra al azar, que queda elegida también en Configuración. Siempre que se cambia una por otra, la que estaba se va con su propio truco, una nube de humo tapa el relevo y la nueva sale de ella con el suyo. Las que tienen dos almas (Julius, y Santa y Krampus) añaden «Cambiar de alma», que las transforma en el momento. Clic derecho → «Pasear» la saca a pasear en el momento, también con los paseos apagados, y la cuenta hasta el siguiente vuelve a empezar. Mientras camina no se la puede pulsar ni cambia por otra. Se apaga en Configuración → Mascotas → «La mascota pasea por la barra»; debajo, en «Minutos entre paseos», se elige el mínimo y el máximo, y cada espera es un tiempo al azar entre los dos.
 
 Al escribir, cada tecla mueve la pata de su mitad del teclado: baja al pulsar, se queda abajo mientras se mantiene y sube al soltar. Con ritmo suben más y le cambia la cara. A la barra solo le llega qué pata golpea, nunca qué tecla fue.
+
+### Pedirle recordatorios a la mascota
+
+`jugoo action ask` abre una caja bajo la barra. Escríbele con tus palabras, en cualquier orden, cuándo y qué: «recuérdame en 20 sacar la ropa», «ahorita en 30 tengo que llamar a mi mamá, me recuerdas», «el viernes a las 10 am entregar el informe, avísame». Un número a secas son minutos. No usa IA ni internet.
+
+- Contesta en su globo a qué hora te avisará, con «Deshacer». Si falta algo o la hora es dudosa, lo pregunta en la misma caja y no guarda nada: complétalo y pulsa Enter.
+- A su hora lo dice en el globo, con «Hecho» y «15 min más». Si no contestas, insiste a los 5 minutos, luego a los 10 y después cada 15. Con «no molestar» o la pantalla bloqueada espera.
+- «Mis recordatorios» los enseña y «borra el recordatorio de la ropa» quita uno. Sobreviven a un reinicio.
+- También se repiten: «todos los días a las 8 de la noche», «los lunes y miércoles a las 6 pm», «de lunes a viernes a las 7 am», «el 15 de cada mes a las 9», «cada 2 horas». «Hecho» lo deja para la próxima vez, «15 min más» no le cambia la hora y se quita con «borra el recordatorio de…». Todavía no sabe parar en una fecha («hasta el viernes») ni repetir cada año.
+- «Háblame en 3 minutos» y «despiértame a las 6 am» también valen.
+
+### Contestarle
+
+Sus globos se van solos, según lo que se tarde en leerlos (de 6 segundos a un minuto; alarmas y recordatorios, 15 segundos), y esperan si llevas el puntero encima. Si preguntó algo —un recordatorio, una tarea, cuál de varios archivos—, la próxima vez que abras su caja sale la pregunta con sus respuestas: **→** completa la sugerida, **↑↓** la cambia y **Enter** responde. También vale con tus palabras: «ya lo hice», «luego», «el segundo». Una vez contestada, la caja vuelve a ser la de siempre.
+
+Mientras espera respuesta puedes pedirle cualquier otra cosa. Los recordatorios esperan hasta que contestes; las tareas, una hora, y los archivos, diez minutos.
+
+### Lo que no entiende
+
+Lo que no entiende va a la IA local si está encendida. Si no, lo dice y apunta la frase en `~/.local/share/waybar-shell/frases-sin-entender.txt`, que no sale de tu equipo.
+
+### Las tareas, con la mascota
+
+En la misma caja: «tarea: comprar pan», «anota como tarea pagar la luz para mañana», «agrégame una tarea: leer todos los días» y «¿qué tareas tengo?». Se guardan en la lista de tareas de siempre.
+
+Las que vencen hoy te las recuerda ella, con «Ya la hice» y «En una hora»: desde las 19:00, o desde las 8:00 si llevas 20 minutos con un juego o un vídeo. Entre avisos de una misma tarea pasa cada vez más tiempo, y son cuatro como mucho. Incluye las de AidyC asignadas a ti y con fecha, si la integración está activa. Con «no molestar» o la pantalla bloqueada espera. Se enciende en **Configuración → Tareas → «La mascota recuerda las tareas»**.
+
+### El saludo de la mascota
+
+Al prender el PC te saluda una vez, sin IA: según la hora, el día, si llevabas días sin venir, tus tareas, el próximo recordatorio, la batería y el clima. No repite frases mientras le queden otras. Se apaga en **Configuración → Tareas → «La mascota saluda al prender el PC»**.
+
+Para enseñarle más frases, añade líneas en `shell/servicios/saludo/frases.py`.
+
+En su caja también contesta a «hola» y hace cuentas: «cuánto es el 19% de 80.000», «80.000 más el 19%».
+
+### La mascota habla durante el día
+
+- **Avisos:** descargas e instalaciones que terminan (de 20 segundos o más), internet que se va o vuelve, Bluetooth, batería, alarmas, temporizador y lluvia cercana. El aviso de batería al 10 % sigue saliendo como notificación normal.
+- **Cuidarte:** pausas según cuánto llevas seguido, almuerzo, cena y la hora de dormir.
+- **Lo que haces:** terminal, código, navegador, juegos, chat, documentos, música…
+- **Lo que recuerda:** tu app del día y de la semana, días seguidos, comparación con ayer y tu día más largo.
+- **Porque sí:** datos curiosos, chistes, ocurrencias y trucos.
+
+Se le puede escribir «cómo voy», «cuánto llevo en Firefox», «¿qué suena?», «cuéntame algo», «un chiste», «ayuda» y «silencio» (hasta mañana). Cuánto habla se elige en **Configuración → Tareas → «La mascota habla durante el día»**. No habla con «no molestar», en pantalla completa, con la pantalla bloqueada ni si no estás.
+
+Recuerda solo cantidades y nombres (minutos por app y por artista, número de teclas), durante cinco semanas y en este equipo: `~/.local/share/waybar-shell/charla.json`.
+
+Para enseñarle más, añade líneas en `shell/servicios/charla/frases.py`; `gramatica.py` explica los huecos.
+
+### Pedirle carpetas y archivos a la mascota
+
+En la misma caja: «abre descargas», «ábreme la carpeta proyectos», «busca el pdf de la factura», «¿dónde está el contrato de arriendo?». Busca en tu carpeta personal, sin entrar en las ocultas (salvo que escribas el punto: «abre la carpeta .config»).
+
+- «Abre…» lo abre si está claro cuál es; «busca…» solo dice dónde está, con «Abrir» y «Ver en su carpeta». Si hay varios parecidos, da a elegir hasta cinco.
+- Las carpetas se abren con el administrador de SUPER+E y los archivos con su programa de siempre. De un programa o un script abre la carpeta, no lo ejecuta.
+- «Abre steam» abre la aplicación, si hay una que se llame justo así.
 
 ### Elegir y vetar mascotas
 
@@ -257,6 +322,7 @@ Las que tienen script en `libreto/` ya vienen dibujadas. Para cambiar una no se 
 | --- | --- |
 | `idle` | en reposo; es la única obligatoria |
 | `teclear` | al pulsar teclas o hacer clic |
+| `hablando` | mientras dice algo en su globo, con un mini rebote en cada sílaba; las patas siguen tecleando. Son cuerpos sin patas (el primero callado, los demás sílabas, el último el énfasis) y necesita `patas` |
 | `saludar` | al abrir o recargar Jugoo, al volver de la suspensión y al desbloquear |
 | `despedir` | al apagar o reiniciar, y al suspender desde el menú de Jugoo |
 | `pensar` | mientras trabaja una IA (Claude Code, Codex o un modelo local) o carga una página en el navegador (se estima por el título y los datos que bajan) |

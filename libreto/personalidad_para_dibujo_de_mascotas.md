@@ -23,7 +23,7 @@ Antes de dibujar, escribe **una frase** que diga qué es este personaje. Todos l
 Después:
 
 1. **Haz una lista de lo que solo él tiene** (poder, objetos, manías, historia) y reparte: un truco distinto en cada estado. Si el truco le valdría a otra mascota, no es suyo: busca otro.
-2. **Compáralo con los ya cogidos** en «Que no salgan del mismo molde», en `GATOS.md`. Repetir con otro color no cuenta como nuevo.
+2. **Compáralo con los ya cogidos** en «Trucos ya cogidos», en `GATOS.md`. Repetir con otro color no cuenta como nuevo.
 3. **Busca el objeto que lo une todo.** En Julius, el reloj de detrás se convierte en el sol de Lucius; el sol se parece a la marca de su frente y las palmadas mueven la aguja. Cuando una cosa se vuelve otra, se siente pensado.
 4. **Esconde algo de ternura o de historia** en un sitio donde nadie lo pidió. Julius pasea llevando de la mano al niño que fue. Eso es lo que se recuerda.
 5. **Cada estado cuenta algo pequeño:** quiere algo, pasa algo, reacciona. Mover los brazos no es una historia.
@@ -60,6 +60,10 @@ Así que no «¿puedo?», sino «¿cómo lo hago reconocible y con alma?». Oscu
 - **Dos o tres señas y nada más:** la estrella, la cadena, el cuello de piel. Lo que no se ve a 51 px sobra.
 - **Si pide énfasis en algo, que sea el motor y no solo el dibujo:** los ojos de Makima no son más grandes, es que todo lo que pasa sale de ellos.
 - **Un solo brillo pequeño en un ojo negro inquieta; dos grandes son de cachorro.** El biter pasó de tierno a pesadilla solo con eso.
+- **Dos ojos negros con el párpado recto, grandes y juntos, son gafas de sol.** En Rizos se arregló separándolos, haciéndolos más bajos y dejando ver la ceja.
+- **Lo que el material no puede hacer es donde está el chiste.** Unas cuentas cosidas no parpadean: en los pulpitos se descuelgan de su hilo.
+- **Si son dos en uno, que el que no está se note.** A Santa se le va un ojo de cabra y el saco patalea: el cambio da más miedo si ya se veía venir.
+- **Dos personajes son una relación, no dos dibujos.** Decide quién sufre y quién disfruta, y que cada estado lo cuente.
 - **Expresiones con pocas piezas:** párpado, ceja y boca. Un ojo que sube por fuera ya es malo; uno que cae es amable. Prueba ahí antes que en ningún otro sitio.
 - **Las manos importan:** dedos separados, palma clara, muñeca con puño o manga que la separe del brazo.
 - **Los bordes cuentan de qué está hecho:** piel a mechones, tela lisa, metal con brillo.
@@ -71,6 +75,7 @@ Así que no «¿puedo?», sino «¿cómo lo hago reconocible y con alma?». Oscu
 - **Una transformación no es un fundido.** Tiene un momento que se recuerda (medio Julius, medio Lucius), algo que no cambia nunca (la cara) y algo que viaja de uno a otro (la marca de la frente). La vuelta es la misma idea al revés, más corta, y con una reacción: despierta con cara de susto.
 - **Todo empalma:** cada estado sale de la pose de reposo y vuelve a ella sin saltar.
 - **Teclear es lo que más se ve.** Cada tecla mueve su mano, al momento. Merece tanto cariño como el baile.
+- **Hablar es su voz.** No es abrir y cerrar la boca: es con qué habla este personaje. A la botella le habla el tapón; a Bills, las orejas.
 
 ## Cómo trabajas
 

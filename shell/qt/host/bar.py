@@ -43,8 +43,7 @@ _EVENTS = (
     "audio_changed", "media_changed", "media_display_mode_changed", "network_changed", "battery_changed",
     "bluetooth_changed", "notifications_changed", "notifications_paused_changed",
     "tasks_changed", "settings_changed", "theme_changed", "workspace_accents_changed",
-    "monitor_changed", "task_watcher_heartbeat", "clima_changed", "task_watcher_reminder",
-    "task_watcher_ai_reminder", "downloads_changed", "fullscreen_changed", "floating_layout_changed",
+    "monitor_changed", "clima_changed", "downloads_changed", "fullscreen_changed", "floating_layout_changed",
 )
 
 # Shown until Hyprland answers for the first time.
@@ -66,6 +65,11 @@ _BAR_ONLY = ("keyboard_activity", "descargas_service", "stats_controller")
 
 # Between two songs the player stops for a moment: the cat keeps dancing.
 _MUSIC_GRACE_SEC = 1.5
+# The player may go on saying that it plays long after the sound stops (a browser
+# keeps its stream open for seconds): without sound for this long, no dance.
+_SILENCE_SEC = 1.0
+# Under this, a level of the spectrum is silence; quiet music is above it.
+_AUDIBLE = 0.005
 
 
 def _steady(payload):
@@ -109,6 +113,9 @@ class QtBarHost:
         self.dock = AppDock()
         self._closed = False
         self._music_until = 0.0
+        self._listening = False     # the sound is being captured for the cats
+        self._heard = 0.0           # when something sounded last, while listening
+        self._hush = 0
         self._source = 0
         self._timer = 0
         self._last = None
@@ -135,10 +142,10 @@ class QtBarHost:
     def close(self):
         self._closed = True
         self.menu.close()
-        for source in (self._timer, self._source):
+        for source in (self._timer, self._source, self._hush):
             if source:
                 GLib.source_remove(source)
-        self._timer = self._source = 0
+        self._timer = self._source = self._hush = 0
         for event, callback in self._subscriptions:
             self.bus.unsubscribe(event, callback)
         self.clear_anchors()
@@ -170,7 +177,27 @@ class QtBarHost:
                           "peaks": list(snapshot.peaks), "colors": list(snapshot.colors),
                           "levels": list(snapshot.levels), "beat": [value * 1000 for value in snapshot.beat]}
         self.shell.keyboard_cat.golpe(snapshot.beat)
+        self._hear(max((*snapshot.levels, *snapshot.bars), default=0.0) > _AUDIBLE)
         self.center._server.broadcast(Message(op="bar.spectrum", payload=self._spectrum))
+
+    def _hear(self, sounds):
+        """The dance ends with the sound, whatever the player says, and comes back with it."""
+        if not self._listening or self._closed:
+            return
+        if sounds:
+            now = time.monotonic()
+            back = now - self._heard >= _SILENCE_SEC
+            self._heard = now
+            if back:
+                self.changed()
+        elif not self._hush:
+            # In silence there are no more frames to tell when it has been enough.
+            self._hush = GLib.timeout_add(int(_SILENCE_SEC * 1000) + 20, self._hushed)
+
+    def _hushed(self):
+        self._hush = 0
+        self.changed()
+        return False
 
     def cat_changed(self, *_args):
         """A key press only moves the cat; do not rebuild the whole snapshot."""
@@ -213,18 +240,24 @@ class QtBarHost:
         hidden = self.hidden
         orbit = getattr(self.center, "orbit", None)
         watched = orbit is not None and orbit.visible
-        orbit_dances = watched and self.music_for_cats()
+        music = self.music_plays()
+        listens = music and (watched or self._cat_seen())
         # Before the snapshot: coming back, it already carries fresh readings,
         # and all of it travels with the order to slide in.
         self._rest(hidden)
         # The cats of the orbits dance over a fullscreen window too.
-        self._mute(hidden and not orbit_dances)
+        deaf = hidden and not (watched and music)
+        self._mute(deaf)
+        if listens and not deaf and not self._listening:
+            self._heard = time.monotonic()  # the capture needs a moment
+        self._listening = listens and not deaf
+        orbit_dances = watched and self.music_for_cats()
         last = self._last
         if hidden and last is not None and last["hidden"]:
             payload = last | self._unseen()
         else:
             payload = self.snapshot()
-        self.shell.audio_visualizer.request_levels(payload["cat"]["dance"] or orbit_dances)
+        self.shell.audio_visualizer.request_levels(listens)
         if watched:
             orbit.dance(orbit_dances)
         self._last = payload
@@ -246,21 +279,25 @@ class QtBarHost:
         cat = self.shell.keyboard_cat
         shortest, longest = cat.minutos_paseo or (0, 0)
         return {"enabled": config.KEYBOARD_CAT_ENABLED, "typing": cat.tecleando, "dance": self._cat_dances(),
-                "falls": cat.gato.cae, "floor": 1 if cat.animador.otra else cat.gato.suelo, "tall": cat.gato.alto, "source": cat.cuadro.as_uri() if cat.cuadro else "",
-                "layers": cat.patas.as_uri() if cat.patas else "", "clap": cat.palmas, "lean": cat.gato.inclina, "reach": cat.gato.recorre,
+                "falls": cat.gato.cae, "floor": 1 if cat.animador.otra or cat.habla else cat.gato.suelo, "tall": cat.gato.alto, "source": cat.cuadro.as_uri() if cat.cuadro else "",
+                "layers": cat.patas.as_uri() if cat.patas else "", "clap": cat.palmas, "talk": cat.habla[0].parent.as_uri() if cat.habla else "", "mouths": len(cat.habla), "lean": cat.gato.inclina, "reach": cat.gato.recorre, "whole": cat.gato.enteras, "two_souls": cat.gato.dos_almas,
                 "rig": cat.fluido[0].as_uri() if cat.fluido else "", "rig_ms": cat.fluido[1] if cat.fluido else 0,
                 "paw": zarpa(cat.gato.carpeta), "ray": rayo(cat.gato.carpeta), "walk": cat.viaje, "walk_pose": cat.pose, "walk_turned": cat.girado,
                 "walk_minutes": shortest, "walk_minutes_max": longest}
 
     def _cat_dances(self):
         """Only with music, and never behind a fullscreen window."""
-        shell = self.shell
-        if not config.KEYBOARD_CAT_ENABLED or shell.hyprland.monitor_has_fullscreen(self.monitor_name):
-            return False
-        return self.music_for_cats()
+        return self._cat_seen() and self.music_for_cats()
+
+    def _cat_seen(self):
+        return config.KEYBOARD_CAT_ENABLED and not self.shell.hyprland.monitor_has_fullscreen(self.monitor_name)
 
     def music_for_cats(self):
         """Whether a cat that is in view has something to dance to: here and in the orbits."""
+        return self.music_plays() and (not self._listening or time.monotonic() - self._heard < _SILENCE_SEC)
+
+    def music_plays(self):
+        """Whether music is said to be playing, even if nothing is heard: enough to listen."""
         if not config.KEYBOARD_CAT_DANCE_ENABLED:
             return False
         shell, now = self.shell, time.monotonic()
@@ -401,8 +438,7 @@ class QtBarHost:
                           "volume": round(system_volume.volume * 100) if system_volume else 0},
                 "clock": {"time": now.strftime(config.CLOCK_TIME_FORMAT), "date": now.strftime(config.CLOCK_DATE_FORMAT)},
                 "weather": self._weather_payload(),
-                "tasks": {"count": shell.tasks_service.snapshot.pending_today_count,
-                          "status": shell.tasks_controller.watcher_status}}
+                "tasks": {"count": shell.tasks_service.snapshot.pending_today_count}}
 
     def _weather_payload(self):
         service = getattr(self.shell, "clima_service", None)
@@ -551,6 +587,7 @@ class QtBarHost:
                 elif button == 3: shell.toggle_phone_panel()
             elif key == "cat": shell.actualizador.lanzar()
             elif key == "cat_pet": shell.keyboard_cat.caricia()
+            elif key == "cat_change": shell.keyboard_cat.transformar()
             # Saved as the chosen one: Settings shows it and it is still there after a restart.
             elif key == "cat_reroll": shell.settings_manager.set("barra.keyboard_cat_style", shell.keyboard_cat.rotar())
             elif key == "network":

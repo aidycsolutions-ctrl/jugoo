@@ -34,12 +34,12 @@ def bar(monkeypatch):
                bluetooth_service=Mock(snapshot=BluetoothSnapshot.empty()),
                battery_service=Mock(snapshot=BatterySnapshot.unavailable()),
                stats_controller=Mock(last=SystemStats()),
-               keyboard_cat=Mock(tecleando=False,gato=cargar_gato(cat_dir("morado")),cuadro=cat_dir("morado")/"idle/1.svg",viaje=0,pose=0,girado=False,fluido=None,patas=cargar_gato(cat_dir("morado")).patas,palmas=(),animador=Mock(otra=False),minutos_paseo=None),
+               keyboard_cat=Mock(tecleando=False,gato=cargar_gato(cat_dir("morado")),cuadro=cat_dir("morado")/"idle/1.svg",viaje=0,pose=0,girado=False,fluido=None,patas=cargar_gato(cat_dir("morado")).patas,palmas=(),habla=(),animador=Mock(otra=False),minutos_paseo=None),
                tray_service=Mock(snapshots=()),
                notification_service=Mock(unread_count=0,paused=False),
                settings_manager=Mock(),
                tasks_service=Mock(snapshot=NS(pending_today_count=2)),
-               tasks_controller=Mock(watcher_status="active"),
+               
                calendar_controller=Mock(), pinned_apps_controller=Mock(), media_controller=Mock(),
                control_center_controller=Mock(), toggle_workspace_panel=Mock(), color_service=Mock(),
                toggle_settings=Mock(),toggle_radial_launcher_from_bar=Mock(),toggle_session=Mock(),toggle_phone_panel=Mock(),toggle_notifications=Mock())
@@ -189,6 +189,11 @@ def test_a_reroll_is_saved_as_the_chosen_cat(bar):
     bar.shell.keyboard_cat.rotar=Mock(return_value="blanco")
     bar.handle(dict(kind="click",target="cat_reroll",button=1))
     bar.shell.settings_manager.set.assert_called_once_with("barra.keyboard_cat_style","blanco")
+
+
+def test_the_cat_is_asked_to_change(bar):
+    bar.handle(dict(kind="click",target="cat_change",button=1))
+    bar.shell.keyboard_cat.transformar.assert_called_once_with()
 
 
 def test_workspace_click_and_validated_reordering(bar):
@@ -529,6 +534,12 @@ def test_right_click_on_the_cat_opens_its_menu(bar):
     assert len(sent("click","cat_reroll"))==1 and not menu.isVisible()
     right();q.wait(300);pick("walk");q.wait(30)
     assert len(sent("walk"))==1 and len(sent("click"))==1
+    # Only one with two souls can be asked to change.
+    assert line("change") is None
+    q.cat(two_souls=True);right();q.wait(300);kept=line("change");q.cat(typing=True);q.wait(30)
+    assert line("change") is kept  # its news do not build the lines again under the mouse
+    pick("change");q.wait(250);q.cat(two_souls=False,typing=False)
+    assert len(sent("click","cat_change"))==1 and not menu.isVisible()
     # On its way there is no menu.
     q.stroll.setProperty("target","before");q.cat(walk=400);q.wait(100);right();q.wait(30)
     assert not menu.property("opened")
@@ -582,6 +593,24 @@ def test_window_mode_preserves_browser_mpris_while_transport_targets_rustica(bar
     assert payload["show_spectrum"]
     assert not payload["playing"]  # The button controls Rustica.
     assert payload["volume"] is None
+
+
+def test_the_dance_ends_with_the_sound_whatever_the_player_says(bar,monkeypatch):
+    from shell.models import AudioVisualizerSnapshot
+    now=[100.0];timers=[]
+    monkeypatch.setattr("shell.qt.host.bar.time.monotonic",lambda: now[0])
+    monkeypatch.setattr("shell.qt.host.bar.suena_musica",lambda *_a: True)  # a browser that never closes its stream
+    monkeypatch.setattr("shell.qt.host.bar.GLib",Mock(timeout_add=lambda ms,call: timers.append((ms,call)) or len(timers)))
+    frame=lambda level: bar.spectrum_changed(AudioVisualizerSnapshot(False,levels=(level,)*4))
+    def fire():
+        for _ms,call in [timers.pop(0) for _ in range(len(timers))]: call()
+    dances=lambda: bar.shell.keyboard_cat.musica.call_args.args[0]
+    bar.publish();assert dances()
+    now[0]+=.5;frame(.02);now[0]+=30;frame(.02);bar.publish();assert dances()  # quiet music is music
+    frame(0.0);frame(0.0);assert len(timers)==2 and timers[-1][0]>=1000  # one for the frame that came back, one for the silence
+    now[0]+=1.1;fire();fire();assert not dances()
+    bar.shell.audio_visualizer.request_levels.assert_called_with(True)  # it goes on listening
+    now[0]+=60;frame(.3);fire();assert dances()
 
 
 def test_the_spectrum_steps_aside_while_the_cat_dances(bar,monkeypatch):

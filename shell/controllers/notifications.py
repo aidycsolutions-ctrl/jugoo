@@ -34,6 +34,7 @@ from ..servicios.escritorio.hyprland import (
 )
 from ..servicios.notificaciones.notification_sound import play_notification_sound
 from ..servicios.notificaciones.notifications import (
+    NOTIFICATION_ACTION_INVOKED,
     NOTIFICATION_RECEIVED,
     NOTIFICATIONS_PAUSED_CHANGED,
     NotificationService,
@@ -71,6 +72,7 @@ class NotificationsController:
         self.assistant = QtAssistant(shell_window, notification_service)
         self._subscriptions = (
             (NOTIFICATION_RECEIVED, self._handle_notification_received),
+            (NOTIFICATION_ACTION_INVOKED, self.assistant.answered),
             (NOTIFICATIONS_PAUSED_CHANGED, self._on_paused_changed),
             (FULLSCREEN_CHANGED, self._on_fullscreen_changed),
             (ACTIVE_WINDOW_CHANGED, self._on_active_window_changed),
@@ -132,7 +134,8 @@ class NotificationsController:
     def _handle_notification_received(self, snapshot: NotificationSnapshot) -> bool:
         if self._service.paused or self._sender_in_view(snapshot):
             return False
-        if shell_config.NOTIFICATIONS_SOUND_ENABLED and self._service.should_play_sound(snapshot):
+        small_talk = snapshot.kind == NOTIFICATION_KIND_ASSISTANT and snapshot.urgency <= 0
+        if shell_config.NOTIFICATIONS_SOUND_ENABLED and not small_talk and self._service.should_play_sound(snapshot):
             play_notification_sound(self._sound_path, enabled=True)
         if snapshot.kind == NOTIFICATION_KIND_ASSISTANT:
             try:
