@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
+from urllib.parse import unquote, urlsplit
 
 _DEFAULT_RE = re.compile(
     r"(?:system default destination:\s*|destino predeterminado del sistema:\s*)(.+)$",
@@ -139,6 +140,9 @@ class ImportResult:
     updated: tuple[str, ...]
     skipped: tuple[str, ...]
     default_set: str | None = None
+    # Colas de este equipo que el catálogo no toca: la entrada apunta a este
+    # mismo PC (sería un bucle) o la cola ya va por USB/puerto local.
+    protected: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -351,6 +355,83 @@ def is_local_uri(uri: str) -> bool:
     if _HP_NET_URI_RE.match(text):
         return False
     return _LOCAL_URI_RE.match(text) is not None
+
+
+def _host_names_of_this_pc() -> set[str]:
+    names = {"localhost", "127.0.0.1", "::1"}
+    host = (socket.gethostname() or "").strip().lower().rstrip(".")
+    if host:
+        short = host.split(".", 1)[0]
+        names.update({host, short, f"{short}.local"})
+    return names
+
+
+def uri_host(uri: str) -> str:
+    """Host a printer URI points to ('' if none). dnssd: the «Name @ Host» part."""
+    text = str(uri or "").strip()
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return ""
+    if parts.scheme.lower() == "dnssd":
+        instance = unquote(parts.netloc).split("._", 1)[0]
+        if "@" not in instance:
+            return ""
+        return instance.rsplit("@", 1)[1].strip().lower().rstrip(".")
+    try:
+        return (parts.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+
+
+def points_to_this_pc(uri: str) -> bool:
+    """True if the URI sends jobs back to this same PC (CUPS of this machine)."""
+    host = uri_host(uri)
+    if not host:
+        return False
+    names = _host_names_of_this_pc()
+    return host in names or (host.endswith(".local") and host.split(".", 1)[0] in names)
+
+
+def looping_queues(snapshot: PrintersSnapshot | None = None) -> tuple[str, ...]:
+    """Queues that send their jobs to themselves (``ipp://<este-pc>/printers/<misma>``).
+
+    Nothing they receive ever prints. ``ipp://localhost:60000`` (ipp-usb) and
+    other ports are real devices and are not reported.
+    """
+    snap = snapshot if snapshot is not None else list_printers()
+    found: list[str] = []
+    for printer in snap.printers:
+        uri = (printer.device_uri or "").strip()
+        if not points_to_this_pc(uri) or uri.lower().startswith("dnssd:"):
+            continue
+        try:
+            parts = urlsplit(uri)
+            port = parts.port
+        except ValueError:
+            continue
+        if port not in (None, 631):
+            continue
+        if parts.path.rstrip("/").lower() == f"/printers/{printer.name}".lower():
+            found.append(printer.name)
+    return tuple(found)
+
+
+def is_attached_uri(uri: str) -> bool:
+    """USB / parallel / serial / Bluetooth: the printer is plugged into this PC."""
+    return is_local_uri(uri) and not is_loopback_uri(uri)
+
+
+def catalog_protects(entry: SharedPrinterEntry, current: PrinterInfo | None) -> bool:
+    """True when applying ``entry`` here would break a queue of this PC.
+
+    A PC that shares its USB printer publishes it as ``ipp://<este-pc>/printers/X``.
+    Applied on that same PC, it would replace the USB queue with one that sends
+    every job back to itself, and nothing would print.
+    """
+    if points_to_this_pc(entry.device_uri):
+        return True
+    return current is not None and is_attached_uri(current.device_uri or "")
 
 
 def is_directly_shareable_uri(uri: str) -> bool:
@@ -614,6 +695,8 @@ def catalog_needs_apply(path: Path | str | None = None) -> bool:
     existing = {item.name: item for item in list_printers().printers}
     for entry in data.printers:
         current = existing.get(entry.name)
+        if catalog_protects(entry, current):
+            continue
         if current is None:
             return True
         current_uri = (current.device_uri or "").strip()
@@ -651,11 +734,15 @@ def import_share_catalog(
     added: list[str] = []
     updated: list[str] = []
     skipped: list[str] = []
+    protected: list[str] = []
     preferred_default: str | None = None
     errors: list[str] = []
 
     for entry in data.printers:
         current = existing.get(entry.name)
+        if catalog_protects(entry, current):
+            protected.append(entry.name)
+            continue
         same_uri = (
             current is not None
             and (current.device_uri or "").strip() == entry.device_uri
@@ -697,7 +784,7 @@ def import_share_catalog(
         except PrintersError as error:
             errors.append(f"predeterminada: {error}")
 
-    if errors and not (added or updated or skipped):
+    if errors and not (added or updated or skipped or protected):
         raise PrintersError("; ".join(errors))
 
     return ImportResult(
@@ -705,6 +792,7 @@ def import_share_catalog(
         updated=tuple(updated),
         skipped=tuple(skipped),
         default_set=default_set,
+        protected=tuple(protected),
     )
 
 
@@ -765,6 +853,10 @@ def choose_escpos_uri(
     An explicit URI wins. Otherwise a named thermal printer wins. If this PC
     has exactly one USB printer and it is not an office inkjet, that USB
     device is the cashier's ticket printer. Network office queues are ignored.
+
+    lpinfo also lists the queues this PC shares («Tickets @ <este-pc>»): those
+    are skipped, or the queue would send its jobs to itself. A printer plugged
+    into this PC wins over one shared by another PC.
     """
     chosen = str(explicit or "").strip()
     if chosen:
@@ -773,14 +865,22 @@ def choose_escpos_uri(
                 f"La URI «{chosen}» es un ejemplo. Usa la línea que imprime lpinfo -v."
             )
         return chosen
-    real = [uri.strip() for uri in uris if uri and str(uri).strip() and not is_placeholder_uri(uri)]
+    real = [
+        uri.strip()
+        for uri in uris
+        if uri
+        and str(uri).strip()
+        and not is_placeholder_uri(uri)
+        and (is_attached_uri(uri) or not points_to_this_pc(uri))
+    ]
     named = [
         uri
         for uri in real
         if _RECEIPT_NAME_RE.search(uri) and not _OFFICE_PRINTER_RE.search(uri)
     ]
-    if named:
-        return named[0]
+    attached = [uri for uri in named if is_attached_uri(uri)]
+    if attached:
+        return attached[0]
     usb = [
         uri
         for uri in real
@@ -788,7 +888,7 @@ def choose_escpos_uri(
     ]
     if auto_single_usb and len(usb) == 1:
         return usb[0]
-    return None
+    return named[0] if named else None
 
 
 def load_escpos_config(*paths: Path | str | None) -> EscposConfig:
@@ -930,6 +1030,23 @@ def ensure_escpos_printer(
                 "Conecta la térmica y vuelve a aplicar el perfil, o escribe su URI en "
                 "~/.local/share/aidycos/escpos.json (device_uri)."
             ),
+        )
+    if (
+        not str(cfg.device_uri or "").strip()
+        and current is not None
+        and not is_attached_uri(uri)
+        and current.device_uri
+        and not is_placeholder_uri(current.device_uri)
+        and (is_attached_uri(current.device_uri) or not points_to_this_pc(current.device_uri))
+    ):
+        # Only another PC's queue was found: do not replace a working choice.
+        return EscposApplyResult(
+            queue=cfg.queue,
+            device_uri=current.device_uri,
+            applied=False,
+            default_set=False,
+            removed_placeholder=False,
+            message=f"La cola «{cfg.queue}» se conserva en {current.device_uri}.",
         )
     add_raw_printer(cfg.queue, uri)
     default_set = False

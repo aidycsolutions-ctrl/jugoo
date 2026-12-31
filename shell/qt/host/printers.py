@@ -187,9 +187,15 @@ def _summary(service: Any, snapshot: Any) -> str:
 def _auto_catalog_message(service: Any) -> str:
     """Create the AidyCOS shared printers this PC is missing, like the GTK page did."""
     result = service.ensure_shared_printers()
-    if result is None or not result.added:
+    if result is None or not (result.added or result.updated):
         return ""
-    return "Catálogo AidyCOS aplicado: " + ", ".join(result.added) + "."
+    parts = []
+    if result.added:
+        parts.append("añadidas " + ", ".join(result.added))
+    if result.updated:
+        # A queue that changes address must never go unnoticed.
+        parts.append("actualizadas " + ", ".join(result.updated))
+    return "Catálogo AidyCOS aplicado: " + "; ".join(parts) + "."
 
 
 def _import_message(target: Path, result: Any) -> str:
@@ -200,9 +206,11 @@ def _import_message(target: Path, result: Any) -> str:
         parts.append("Actualizadas: " + ", ".join(result.updated))
     if result.skipped:
         parts.append("Ya listas: " + ", ".join(result.skipped))
+    if result.protected:
+        parts.append("De este equipo, sin cambios: " + ", ".join(result.protected))
     if result.default_set:
         parts.append(f"Predeterminada: {result.default_set}")
-    if not (result.added or result.updated or result.skipped):
+    if not (result.added or result.updated or result.skipped or result.protected):
         parts.append("No se aplicó ninguna impresora.")
     return "\n".join(parts)
 
